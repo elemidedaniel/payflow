@@ -9,7 +9,11 @@ const items = async () => {
   if (PF.can('write')) for (const [t, l] of [['sold', 'Record a sale'], ['spent', 'Record a cost'], ['owed_me', 'Sold on credit'], ['i_owe', 'Bill I owe'], ['got_paid', 'Customer paid me'], ['i_paid', 'I paid a supplier'], ['transfer', 'Move money between accounts']])
     L.push({ g: 'Do', label: l, run: () => PF.add.open(t) });
   if (PF.can('read')) {
-    if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });
+    if (PF.can('users')) L.push({ g: 'Do', label: 'VAT estimate', run: () => PF.acts.vat() });
+  if (PF.can('users')) L.push({ g: 'Do', label: 'Activity log', run: () => PF.acts.audit() });
+  L.push({ g: 'Go', label: 'What if…? Test my cash', run: () => { location.hash = '#/whatif'; } });
+  L.push({ g: 'Go', label: 'Ask PayFlow a question', run: () => { location.hash = '#/ask'; } });
+  if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });
   L.push({ g: 'Do', label: 'Month-end pack for my accountant', run: () => PF.acts.pack() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Check my books against the bank', run: () => PF.acts.reconcile() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Import a bank statement', run: () => PF.acts.import() });

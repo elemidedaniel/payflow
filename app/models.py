@@ -150,3 +150,12 @@ class Reminder(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
     __table_args__ = (Index("ix_rem_party", "party_id"),)
+
+
+class Idempotency(Base):
+    """Lets a phone retry a saved-offline entry without recording it twice."""
+    __tablename__ = "idempotency"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    txn_id: Mapped[int] = mapped_column(Integer)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)

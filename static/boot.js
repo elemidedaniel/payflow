@@ -12,6 +12,7 @@ PF.boot = async () => {
   PF.applyTheme(); document.body.style.overflow = ''; PF.closeSheet();
   let st;
   try { st = await PF.get('/api/auth/status'); } catch (e) { root().innerHTML = `<div class="auth2"><div class="acard" style="margin:60px 16px">${PF.empty('📡', 'Cannot reach PayFlow', e.message)}<button class="btn block" onclick="PF.boot()">Try again</button></div></div>`; return; }
+  PF._st = st;
   if (st.needs_setup) { await loadTypes(); return showSetup(); }
   try { const me = await PF.get('/api/auth/me'); PF.state.me = me.user; await enter(me); }
   catch { showLogin(st); }
@@ -64,6 +65,7 @@ function showLogin(st) {
     ${ifield('lp', 'Password', 'lock', { pw: true, attrs: 'type="password" autocomplete="current-password"' })}
     <div class="err" id="le" role="alert"></div><button class="btn block" id="lgo" style="padding:16px">Sign in</button>
     <div class="afoot"><button class="link" data-act="forgot">Forgot your password?</button></div>
+    <div class="altauth"><span>New to PayFlow?</span><button class="btn ghost block" data-act="to-signup">Create an account</button></div>
     ${st.demo ? `<div class="card" style="margin:20px 0 0;box-shadow:none;background:var(--soft)"><h3 style="margin-bottom:4px">Practice business</h3><p class="muted sm" style="margin-bottom:10px">Tap a role to try PayFlow with made-up data.</p><div class="chips">${DEMO.map(([u, p, l]) => `<button class="chip" data-act="demo-login" data-u="${u}" data-p="${p}">${l}</button>`).join('')}</div></div>` : ''}</div></div>`;
   const go = async () => {
     const b = document.getElementById('lgo'), u = document.getElementById('lu').value.trim(); b.disabled = true; b.textContent = 'Signing in…';
@@ -74,6 +76,13 @@ function showLogin(st) {
   root().querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
   document.getElementById(last ? 'lp' : 'lu').focus({ preventScroll: true });
 }
+PF.acts['to-login'] = async () => { await loadTypes(); showLogin(PF._st || {}); };
+PF.acts['to-signup'] = async () => {
+  if (PF._st?.needs_setup) { await loadTypes(); return showSetup(); }
+  PF.sheet(`<div class="head"><h2>Create an account</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <div class="card"><b>Joining ${esc(PF._st?.business || 'this business')}?</b><p class="muted sm" style="margin-top:4px">Ask the owner to open Settings → Team → Add person. They create your sign-in and choose what you can do (record sales, see reports, or view only).</p></div>
+    <div class="card"><b>Starting a different business?</b><p class="muted sm" style="margin-top:4px">Each business keeps its own books in its own PayFlow, so nobody sees anyone else’s money. Install a fresh copy for the new business and you will be taken through setup there.</p></div>`);
+};
 PF.acts['demo-login'] = async el => { try { await PF.post('/api/auth/login', { username: el.dataset.u, password: el.dataset.p }); location.hash = ''; PF.boot(); } catch (e) { PF.toast(e.message, { bad: true }); } };
 PF.acts.forgot = () => PF.sheet(`<div class="head"><h2>Forgot your password?</h2><button class="x" data-act="close">×</button></div>
   <div class="card"><b>If you work for someone</b><p class="muted sm" style="margin-top:4px">Ask the owner to open Settings → Team and choose Reset password. They set a new one and you can change it after you sign in.</p></div>
@@ -94,7 +103,7 @@ function drawStep() {
     <div class="ifield"><label>What kind of business is it?</label><button type="button" class="picker" data-act="wiz-type">${t ? `<div class="bub">${t.icon}</div><div><b>${esc(t.label)}</b><small>${esc(t.group)}</small></div>` : '<div class="bub">🏷️</div><div><b>Choose your business type</b><small>Shops, food, services, farming and more</small></div>'}${PF.icon('chev')}</button></div>
     ${W.type === 'other' ? ifield('so', 'What do you do?', 'building', { value: W.other, attrs: 'placeholder="e.g. Event decoration"' }) : ''}
     <div class="err" id="we" role="alert"></div><button class="btn block" data-act="wiz-next" style="padding:16px">Continue</button>
-    <div class="afoot">Already set up? <a class="link" href="javascript:location.reload()">Reload</a></div>`;
+    <div class="altauth"><span>Already have an account?</span><button class="btn ghost block" data-act="to-login">Sign in</button></div>`;
   if (s === 2) h = `${bar(2)}<h1>Now, about you</h1><p class="lead">You will be the owner. Only you can add staff and see settings.</p>
     ${ifield('sn', 'Your name', 'user', { value: W.name, attrs: 'placeholder="e.g. Ade Bakare" autocomplete="name"' })}
     ${ifield('su', 'Choose a username', 'user', { value: W.username, attrs: 'autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="e.g. ade"', hint: 'Letters and numbers only. You will use this to sign in.' })}

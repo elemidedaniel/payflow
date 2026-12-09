@@ -5,16 +5,16 @@ import io
 import datetime as dt
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response, Header
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
+from . import advisor, intelligence, analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
 from .db import get_db
 from .errors import BusinessError
-from .models import Account, Category, Invoice, Party, Setting, Txn, User
+from .models import Account, Category, Idempotency, Invoice, Party, Setting, Txn, User
 from .security import need, need_any
 
 router = APIRouter(prefix="/api")
@@ -326,11 +326,17 @@ class TxnIn(BaseModel):
 
 
 @router.post("/txns")
-def add_txn(body: TxnIn, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db)):
+def add_txn(body: TxnIn, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db), idem: str | None = Header(None, alias="Idempotency-Key")):
+    if idem:
+        seen = db.get(Idempotency, idem[:64])
+        if seen and seen.user_id == user.id:
+            return {"id": seen.txn_id, "repeat": True}
     if "write" not in security.CAPS[user.role] and (body.kind != "in" or (body.date and body.date != clock.today())):
         raise BusinessError("Cashiers can record today's sales only.", "forbidden", 403)
     t = ledger.add_txn(db, user, kind=body.kind, amount_kobo=body.amount_kobo, account_id=body.account_id, date_=body.date, category_id=body.category_id,
                        party_id=body.party_id, note=body.note, to_account_id=body.to_account_id)
+    if idem:
+        db.add(Idempotency(key=idem[:64], txn_id=t.id, user_id=user.id))
     return {"id": t.id}
 
 
@@ -671,3 +677,111 @@ def party_reminded(pid: int, body: ReminderIn, user: User = Depends(need("write"
         raise BusinessError("That customer does not exist.", "not_found", 404)
     collect.log(db, user, pid, body.amount_kobo, body.channel)
     return {"ok": True}
+
+
+# ---------------- ask ----------------
+class AskIn(BaseModel):
+    question: str = Field(max_length=300)
+
+
+@router.post("/ask")
+def ask_payflow(body: AskIn, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return advisor.ask(db, body.question)
+
+
+@router.get("/ask/suggestions")
+def ask_suggestions(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return {"items": advisor.suggestions(db)}
+
+
+# ---------------- backup (owner only) ----------------
+@router.get("/backup")
+def download_backup(user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    import tempfile
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+
+    from . import backup
+    tmp = Path(tempfile.mkdtemp()) / backup.default_name()
+    try:
+        backup.make(tmp)
+    except (RuntimeError, FileNotFoundError) as e:
+        raise BusinessError(str(e))
+    security.audit(db, user.id, "backup.download")
+    return FileResponse(tmp, filename=tmp.name, media_type="application/octet-stream", background=BackgroundTask(lambda: (tmp.unlink(missing_ok=True), tmp.parent.rmdir())))
+
+
+# ---------------- what-if, watch-dog, scores ----------------
+class ScenarioIn(BaseModel):
+    delay_days: int = Field(0, ge=0, le=120)
+    party_id: int | None = None
+    party_delay_days: int = Field(0, ge=0, le=120)
+    extra_monthly_kobo: int = Field(0, ge=0, le=ledger.MAX_KOBO)
+    one_off_kobo: int = Field(0, ge=0, le=ledger.MAX_KOBO)
+    one_off_week: int = Field(0, ge=0, le=11)
+    sales_per_week_kobo: int = Field(0, ge=0, le=ledger.MAX_KOBO)
+
+
+@router.post("/scenario")
+def scenario(body: ScenarioIn, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return intelligence.scenario(db, body.model_dump())
+
+
+@router.get("/watch")
+def watch(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return {"anomalies": intelligence.anomalies(db)}
+
+
+@router.get("/scores")
+def scores(kind: str = "customer", user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return {"items": intelligence.scores(db, "supplier" if kind == "supplier" else "customer")}
+
+
+# ---------------- activity log (owner only) ----------------
+AUDIT_WORDS = {"login": "Signed in", "setup": "Set up the business", "txn.sort": "Sorted an entry", "import": "Imported a statement", "backup.download": "Downloaded a backup",
+               "password.change": "Changed a password", "password.reset": "Reset a password", "party.add": "Added a person", "party.edit": "Edited a person",
+               "account.add": "Added an account", "account.edit": "Edited an account", "category.add": "Added a category", "business.edit": "Edited business details"}
+
+
+@router.get("/audit")
+def audit_log(limit: int = Query(100, ge=1, le=500), user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    from .models import Audit
+    names = {u.id: u.name for u in db.scalars(select(User))}
+    rows = db.scalars(select(Audit).order_by(Audit.id.desc()).limit(limit))
+    return {"items": [{"id": a.id, "at": a.at.isoformat() + "Z", "who": names.get(a.user_id, "System"), "action": a.action, "what": AUDIT_WORDS.get(a.action, a.action.replace(".", " ").capitalize()), "detail": a.detail} for a in rows]}
+
+
+# ---------------- VAT estimate ----------------
+class VatIn(BaseModel):
+    registered: bool
+    rate_pct: float = Field(7.5, ge=0, le=30)
+    prices_include_vat: bool = True
+
+
+def _vat_cfg(db):
+    return {"registered": setting(db, "vat_registered") == "1", "rate_pct": float(setting(db, "vat_rate", "7.5") or 7.5), "prices_include_vat": setting(db, "vat_inclusive", "1") == "1"}
+
+
+@router.put("/vat/settings")
+def vat_settings(body: VatIn, user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    put_setting(db, "vat_registered", "1" if body.registered else "")
+    put_setting(db, "vat_rate", str(body.rate_pct))
+    put_setting(db, "vat_inclusive", "1" if body.prices_include_vat else "")
+    security.audit(db, user.id, "vat.settings", f"registered={body.registered} rate={body.rate_pct}")
+    return _vat_cfg(db)
+
+
+@router.get("/vat")
+def vat(month: str | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    cfg = _vat_cfg(db)
+    s, e = reports.month_range(month)
+    p = reports.pnl(db, s, e)
+    inc = p["income_kobo"]
+    r = cfg["rate_pct"] / 100
+    out = round(inc * r / (1 + r)) if cfg["prices_include_vat"] else round(inc * r)
+    due = reports.add_months(s, 1).replace(day=21)
+    return {**cfg, "month": f"{s.year}-{s.month:02d}", "label": f"{reports.MONTHS[s.month - 1]} {s.year}", "sales_kobo": inc, "output_vat_kobo": out if cfg["registered"] else 0,
+            "due_date": due.isoformat(), "days_to_due": (due - clock.today()).days,
+            "note": "An estimate of the VAT included in your sales. Subtract VAT you paid on purchases that have proper VAT invoices; your accountant or the tax office confirms the final figure. Returns are normally due by the 21st of the next month."}

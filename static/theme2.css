@@ -335,3 +335,18 @@ body.packing>*:not(#pack){display:none!important}
 .pk table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px}.pk th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#666;padding:6px 0;border-bottom:1px solid #ccc}
 .pk td{padding:6px 0;border-bottom:1px solid #eee}.pk .r{text-align:right;font-variant-numeric:tabular-nums}.pk .tot td{font-weight:700;border-top:1px solid #111}.pk .xs{font-size:12px;color:#666}
 @media print{.pk-bar{display:none}.pk{padding:0}#pack{min-height:0}}
+
+/* ---- ask ---- */
+.qa-bar{display:grid;grid-template-columns:1fr auto;gap:8px}
+.qa-a{margin-bottom:16px}.qa-q{font:500 13px 'Geist Mono',monospace;color:var(--muted);margin:0 0 6px 2px}
+.qa-t{font-size:16px;line-height:1.5;margin:6px 0 12px}.qa-f{border-top:1px solid var(--line,rgba(255,255,255,.1));margin:6px 0 10px}
+.qa-u{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
+
+/* ---- login <-> signup ---- */
+.altauth{margin-top:22px;padding-top:18px;border-top:1px solid var(--line,rgba(255,255,255,.1));text-align:center}
+.altauth span{display:block;font-size:13.5px;color:var(--muted);margin-bottom:10px}
+
+/* ---- offline pill ---- */
+#offline-pill{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 8px);z-index:60;background:var(--amber,#E6B85C);color:#101310;font:600 12px 'Geist Mono',monospace;padding:7px 14px;border-radius:999px;letter-spacing:.02em;box-shadow:0 4px 18px rgba(0,0,0,.3)}
+#offline-pill.ok{background:var(--lime,#C6FF4D)}
+.wi-svg{width:100%;height:auto;display:block}.wi-wrap{margin:12px 0 4px}

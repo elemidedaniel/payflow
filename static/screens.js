@@ -142,6 +142,7 @@ PF.routes.people = async r => {
   const tab = r.q.tab || 'customers', owing = r.q.owing === '1';
   const all = await PF.get('/api/parties'); PF._parties = all;
   const kind = tab === 'suppliers' ? 'supplier' : 'customer';
+  PF._sc = {}; try { (await PF.get('/api/scores?kind=' + kind)).items.forEach(x => PF._sc[x.party_id] = x); } catch { }
   let rows = all.filter(p => p.kind === kind);
   if (owing) rows = rows.filter(p => p.owed_kobo > 0);
   rows.sort((a, b) => b.owed_kobo - a.owed_kobo || a.name.localeCompare(b.name));
@@ -150,7 +151,7 @@ PF.routes.people = async r => {
     <div class="seg">${[['customers', 'Customers'], ['suppliers', 'Suppliers']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="goto" data-to="#/people?tab=${k}">${l}</button>`).join('')}</div>
     ${kind === 'customer' && tot > 0 ? '<button class="btn sm sec" data-act="chase" style="margin-bottom:10px">💬 Chase late payments</button>' : ''}<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><small class="muted b">${kind === 'customer' ? 'Customers owe you' : 'You owe suppliers'}</small><div class="big-n num">${fmt(tot)}</div></div><button class="chip ${owing ? 'on' : ''}" data-act="goto" data-to="#/people?tab=${tab}${owing ? '' : '&owing=1'}">Owing only</button></div>
     <div class="search">${PF.icon('search')}<input class="inp" placeholder="Search ${kind === 'customer' ? 'customers' : 'suppliers'}" data-act-input="people-search"></div>
-    ${rows.length ? `<div class="card" style="padding:4px 14px">${rows.map(p => `<button class="row" data-pname="${esc(p.name.toLowerCase())}" data-act="goto" data-to="#/party/${p.id}" style="grid-template-columns:44px minmax(0,1fr) auto">${PF.avatar(p.name)}<div style="min-width:0"><div class="t">${esc(p.name)}</div><div class="s">${p.days_overdue ? `<span class="warn b">${p.days_overdue} days late</span>` : p.owed_kobo ? 'Not due yet' : kind === 'customer' ? 'All paid up' : 'Nothing owed'}</div></div><div class="a num ${p.days_overdue ? 'warn' : ''}">${p.owed_kobo ? fmt(p.owed_kobo) : '<span class="muted">–</span>'}</div></button>`).join('')}</div>` : PF.empty(kind === 'customer' ? '🤝' : '🚚', owing ? 'Nobody owing here' : `No ${kind}s yet`, owing ? '' : 'Add the people you sell to or buy from.')}`;
+    ${rows.length ? `<div class="card" style="padding:4px 14px">${rows.map(p => `<button class="row" data-pname="${esc(p.name.toLowerCase())}" data-act="goto" data-to="#/party/${p.id}" style="grid-template-columns:44px minmax(0,1fr) auto">${PF.avatar(p.name)}<div style="min-width:0"><div class="t">${esc(p.name)}</div><div class="s">${p.days_overdue ? `<span class="warn b">${p.days_overdue} days late</span>` : p.owed_kobo ? 'Not due yet' : kind === 'customer' ? 'All paid up' : 'Nothing owed'}${PF.scoreTag ? PF.scoreTag(p.id) : ''}</div></div><div class="a num ${p.days_overdue ? 'warn' : ''}">${p.owed_kobo ? fmt(p.owed_kobo) : '<span class="muted">–</span>'}</div></button>`).join('')}</div>` : PF.empty(kind === 'customer' ? '🤝' : '🚚', owing ? 'Nobody owing here' : `No ${kind}s yet`, owing ? '' : 'Add the people you sell to or buy from.')}`;
 };
 PF.acts['new-party'] = el => {
   const kind = el.dataset.kind;
@@ -184,7 +185,7 @@ PF.routes.party = async r => {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${late.length ? `<span class="pill bad">${late.length} late · ${Math.max(...late.map(i => i.days_overdue))} days</span>` : d.owed_kobo ? '<span class="pill good">Nothing late</span>' : '<span class="pill good">All paid up</span>'}${d.avg_days_to_pay !== null ? `<span class="pill info">Pays in about ${d.avg_days_to_pay} days</span>` : ''}<span class="pill">Total ${compact(d.lifetime_kobo)}</span></div>
       ${lim ? `<div style="margin-top:14px"><div class="kv" style="border:0;padding:0 0 6px"><span class="muted sm">Credit limit ${fmt(lim)}</span><b class="sm">${Math.round(used)}% used</b></div><div class="bar ${used > 80 ? 'hot' : ''}"><i style="width:${used}%"></i></div></div>` : ''}</div>
     ${actions}
-    ${open.length ? `<div class="card"><h3 style="margin-bottom:6px">Open ${cust ? 'invoices' : 'bills'}</h3>${open.map(i => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="bub">🧾</div><div><div class="t">${i.number}${i.note ? ' · ' + esc(i.note) : ''}</div><div class="s">${i.status === 'overdue' ? `<span class="crit b">${i.days_overdue} days late</span>` : 'due ' + PF.short(i.due_date)} · of ${fmt(i.total_kobo)}</div></div><div class="a num">${fmt(i.open_kobo)}</div></div>`).join('')}</div>` : ''}
+    ${open.length ? `<div class="card"><h3 style="margin-bottom:6px">Open ${cust ? 'invoices' : 'bills'}</h3>${open.map(i => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="bub">🧾</div><div><div class="t">${i.number}${i.note ? ' · ' + esc(i.note) : ''}</div><div class="s">${i.status === 'overdue' ? `<span class="crit b">${i.days_overdue} days late</span>` : 'due ' + PF.short(i.due_date)} · of ${fmt(i.total_kobo)}</div></div><div class="a num">${fmt(i.open_kobo)}<br><button class="link xs" data-act="inv-print" data-id="${i.id}" aria-label="Print or share ${esc(i.number)}">Print / send</button></div></div>`).join('')}</div>` : ''}
     <div class="card"><h3 style="margin-bottom:6px">History</h3>${d.txns.length || d.invoices.length ? [...d.invoices.map(i => ({ k: 'i', date: i.issue_date, i })), ...d.txns.map(t => ({ k: 't', date: t.date, t }))].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 40).map(x => x.k === 't' ? PF.txnRow(x.t) : `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="bub tr">📄</div><div><div class="t">${x.i.number} ${cust ? 'sale' : 'bill'}</div><div class="s">${PF.day(x.i.issue_date)}${x.i.note ? ' · ' + esc(x.i.note) : ''}</div></div><div class="a num">${fmt(x.i.total_kobo)}</div></div>`).join('') : PF.empty('📭', 'No history yet', '')}</div>`;
 };
 PF.acts['edit-party'] = () => PF.sheet(partyForm({ ...PF._party.party }, 'Edit details').replace('data-act="save-party" data-id=""', `data-act="save-party" data-id="${PF._party.party.id}"`));
@@ -219,7 +220,7 @@ PF.routes.reports = async r => {
       if (a.flow.income_kobo || a.flow.cost_kobo) ch.sankey(document.getElementById('an-sk'), a.flow);
       ch.heat(document.getElementById('an-hm'), a);
     };
-    return `<div class="page-title">Reports</div>${seg}<div class="agrid">
+    return `<div class="page-title-row"><div class="page-title">Reports</div><div style="display:flex;gap:6px"><a class="btn sm sec" href="#/whatif">What if…?</a><a class="btn sm" href="#/ask">💬 Ask</a></div></div>${seg}<div class="agrid">
       <section class="mod wide"><div class="mod-h"><span class="lbl">Cashflow</span>${ch.period(per, 'aper', cf.available)}</div>${strip}<div class="tl" id="an-cf"></div><div class="legend-i mono"><span><i class="in"></i>CASH IN</span><span><i class="out"></i>CASH OUT</span><span class="muted">vs the period before</span></div></section>
       <section class="mod"><div class="mod-h"><span class="lbl">Cash projection · 8 weeks</span></div>${pj.available ? `<div class="tl" id="an-pj"></div><p class="xs muted">${esc(pj.basis)}</p><div class="kv"><span class="muted sm">Average weekly net</span><b class="mono ${pj.avg_weekly_net_kobo < 0 ? 'out' : 'in'}">${(pj.avg_weekly_net_kobo < 0 ? '−' : '+') + PF.fmt0(Math.abs(pj.avg_weekly_net_kobo))}</b></div>${pj.cash_runs_out_on ? `<div class="kv"><span class="muted sm">At this pace cash would run out around</span><b class="mono out">${PF.short(pj.cash_runs_out_on)}</b></div>` : ''}` : `<p class="muted sm">${esc(pj.reason)}</p>`}</section>
       <section class="mod"><div class="mod-h"><span class="lbl">Money flow · 30 days</span></div>${a.flow.income_kobo || a.flow.cost_kobo ? '<div class="tl" id="an-sk"></div>' : '<p class="muted sm">No sales or costs in the last 30 days.</p>'}<p class="xs muted">Sales and costs are counted when billed, so this can differ from cash movement.</p></section>
@@ -234,13 +235,13 @@ PF.routes.reports = async r => {
   }
   if (tab === 'insights') {
     const ins = await PF.get('/api/reports/insights');
-    return `<div class="page-title">Reports</div>${seg}${ins.length ? ins.map(PF.alertCard).join('') + `<p class="fine">These are checked by rules on your own numbers, so each one tells you exactly why it appeared. A chat advisor comes next.</p>` : PF.empty('✨', 'All clear', 'Nothing needs your attention right now. Keep recording and I will keep watching.')}`;
+    return `<div class="page-title-row"><div class="page-title">Reports</div><div style="display:flex;gap:6px"><a class="btn sm sec" href="#/whatif">What if…?</a><a class="btn sm" href="#/ask">💬 Ask</a></div></div>${seg}${ins.length ? ins.map(PF.alertCard).join('') + `<p class="fine">These are checked by rules on your own numbers, so each one tells you exactly why it appeared. A chat advisor comes next.</p>` : PF.empty('✨', 'All clear', 'Nothing needs your attention right now. Keep recording and I will keep watching.')}`;
   }
   const [p, tr] = await Promise.all([PF.get('/api/reports/pnl?month=' + month), PF.get('/api/reports/trend?months=6')]);
   const partial = month === thisMonth(), d = (a, b) => partial || !b ? null : Math.round((a - b) * 100 / Math.abs(b)), di = d(p.income_kobo, p.prev.income_kobo), dc = d(p.cost_kobo, p.prev.cost_kobo);
   const dl = (v, goodUp) => v === null ? '' : `<span class="delta ${(v >= 0) === goodUp ? 'in' : 'out'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v)}%</span>`;
   PF._pnl = p;
-  return `<div class="page-title">Reports</div>${seg}
+  return `<div class="page-title-row"><div class="page-title">Reports</div><div style="display:flex;gap:6px"><a class="btn sm sec" href="#/whatif">What if…?</a><a class="btn sm" href="#/ask">💬 Ask</a></div></div>${seg}
     <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 10px"><button class="x" data-act="goto" data-to="#/reports?m=${shiftMonth(month, -1)}">‹</button><b>${p.label}</b><button class="x" ${month >= thisMonth() ? 'disabled style="opacity:.3"' : `data-act="goto" data-to="#/reports?m=${shiftMonth(month, 1)}"`}>›</button></div>
     <div class="hero" style="padding:20px"><div class="lab">Profit in ${p.label.split(' ')[0]}</div><div class="amt num">${fmt(p.profit_kobo)}</div><div class="sub">${p.margin_pct === null ? 'No earnings recorded yet' : p.margin_pct >= 0 ? `You keep ${p.margin_pct}% of every naira you earn` : 'Costs are ahead of earnings so far'}${partial ? ' <span class="pill" style="margin-left:6px">Month in progress</span>' : ''}</div>
       <div class="grid2" style="margin-top:14px"><div class="ac"><small>Earned ${dl(di, true).replace(/class="delta[^"]*"/, 'style="font-weight:700"')}</small><b class="num">${fmt(p.income_kobo)}</b></div><div class="ac"><small>Spent ${dl(dc, false).replace(/class="delta[^"]*"/, 'style="font-weight:700"')}</small><b class="num">${fmt(p.cost_kobo)}</b></div></div></div>
@@ -274,6 +275,8 @@ PF.acts.settings = async () => {
     ${PF.can('write') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="cats">🏷️ Categories (${meta.categories.filter(c => c.active && c.kind !== 'owner').length})</button>` : ''}
     ${PF.can('read') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="recurring">🔁 Repeating costs</button>` : ''}
     ${PF.can('write') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="import">🏦 Import a bank statement</button>` : ''}
+    ${PF.can('users') ? `<a class="btn ghost block" style="margin-bottom:10px" href="/api/backup" download>💾 Back up my data</a>` : ''}
+    ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="vat">🧮 VAT estimate</button><button class="btn ghost block" style="margin-bottom:10px" data-act="audit">📜 Activity log</button>` : ''}
     ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="team">👥 Team and access</button>` : ''}
     <button class="btn line block" data-act="logout">Sign out</button><p class="fine">PayFlow · your books stay on your own computer</p>`);
 };
@@ -311,7 +314,7 @@ PF.acts['nc-save'] = async () => {
   catch (e) { document.getElementById('nc-err').textContent = e.message; }
 };
 PF.acts.theme = el => { PF.setTheme(el.dataset.v); PF.acts.settings(); };
-PF.acts.logout = async () => { await PF.post('/api/auth/logout'); PF.state.me = null; PF.closeSheet(); PF.boot(); };
+PF.acts.logout = async () => { await PF.post('/api/auth/logout'); navigator.serviceWorker?.controller?.postMessage('forget'); PF.state.me = null; PF.closeSheet(); PF.boot(); };
 PF.acts['new-account'] = () => PF.setSheet(`<div class="head"><h2>Add an account</h2><button class="x" data-act="close">×</button></div>
   <label class="field"><span>Name</span><input class="inp" id="ac-name" placeholder="e.g. Moniepoint, Opay wallet"></label>
   <div class="field"><span>Type</span><div class="chips" id="ac-kind">${[['bank', 'Bank'], ['wallet', 'Wallet'], ['pos', 'POS'], ['cash', 'Cash']].map(([k, l], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-act="pick-kind" data-v="${k}">${l}</button>`).join('')}</div></div>

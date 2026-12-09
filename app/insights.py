@@ -31,6 +31,9 @@ def findings(db: Session) -> list[dict]:
         top = max(late, key=late.get)
         out.append({"id": "late-customers", "level": "warn", "icon": "⏰", "title": f"{recv['overdue_parties']} customer{'s' if recv['overdue_parties'] != 1 else ''} paid late: {n(recv['overdue'])}",
                     "body": f"{parties[top]} owes the most ({n(late[top])}). A friendly reminder now works better than one next month.", "action": {"label": "See who owes you", "route": "#/people?tab=customers&owing=1"}})
+    from . import intelligence
+    for a in intelligence.anomalies(db)[:3]:
+        out.append({"id": a["id"], "level": a["level"], "icon": "🔎", "title": a["title"], "body": a["body"], "action": {"label": "Check entries", "route": "#/money"}})
     # 2. concentration
     if recv["total"] > 0:
         big = max(recv["by_party"], key=recv["by_party"].get)

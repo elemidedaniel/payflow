@@ -49,3 +49,22 @@ Bank statement import and auto-categorising, reconciliation, repeating costs, th
 
 ## v7: Bank check (reconciliation)
 Money > Bank check (or Ctrl/Cmd+K): add a bank statement CSV and see what matches, what is on the bank but missing from your books (one tap to add), and what is in your books but not on the bank. Read-only until you choose to import. Also adds a `.gitignore` so `data/` (your real books) never reaches GitHub.
+
+## v8: Ask PayFlow + sign in / create account links
+- **Ask PayFlow** (Reports > Ask, `#/ask`, or Ctrl/Cmd+K): plain questions such as "Who owes me the most?", "Can I afford a ₦300,000 stock order?", "Why was this month weaker than last month?", "What was my profit last month?". Answers are rule-based, worked out in code from your entries, with the figures and links to what they used. No AI service is needed and nothing is guessed. Suggested questions adapt to your books (late customers, bills due, repeating costs).
+- Sign in page has **Create an account**, and the setup page has **Sign in**.
+
+## v9: Back up, restore, reset
+- Settings > **Back up my data** (owner only) downloads a consistent copy of your books.
+- `python -m app.cli backup [folder]`, `python -m app.cli restore <file>`, `python -m app.cli reset` (always takes a safety copy first, asks you to type CLEAR, and refuses to touch the practice business).
+- PayFlow also keeps a daily copy of the last 14 days in `data/backups/` on its own.
+
+## v10: offline, scenarios, watch-dog, scores, invoices, VAT, activity log
+- **Offline entry + install**: sales and costs typed with no network are kept on the phone and uploaded once you are back online (each carries a key, so nothing is recorded twice). A small pill shows when you are offline or uploading. PayFlow can be installed to the home screen (PWA, icons and shortcuts included).
+- **What if…?** (Reports > What if, or Ctrl/Cmd+K): customers pay late, a big purchase, a new monthly cost, or your own weekly sales estimate, shown week by week for 12 weeks. Built only from money already owed, bills and repeating costs, and labelled as the cautious view.
+- **Watch-dog**: probable duplicate entries and unusually large costs appear in Insights.
+- **Reliability tags** on People (A to D from how often they paid on time).
+- **Printable invoices**: on a customer's open invoice, Print / send gives a clean invoice to save as PDF or send on WhatsApp.
+- **VAT estimate** (Settings) and **Activity log** (Settings, owner only).
+
+Not built yet (need outside accounts or servers): hosted multi-business, live bank feeds, online payments (Paystack/Flutterwave), two-step sign-in, translations.

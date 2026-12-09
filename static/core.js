@@ -54,10 +54,10 @@ const IC = {
 PF.icon = (n, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${IC[n]}</svg>`;
 
 /* ---------- api ---------- */
-PF.api = async (method, url, body) => {
+PF.api = async (method, url, body, extra) => {
   let r;
   try {
-    r = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'payflow' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    r = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'payflow', ...(extra || {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch { throw Object.assign(new Error('No connection. Check your internet and try again.'), { code: 'offline' }); }
   let data = null; try { data = await r.json(); } catch { }
   if (!r.ok) {
