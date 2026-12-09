@@ -324,3 +324,14 @@ textarea.inp{resize:vertical;font-family:var(--mono);font-size:13px}
 .dash>.upc{grid-area:upc}
 @media(min-width:900px){.dash{grid-template-areas:"bal bal bal bal bal bal bal bal hlt hlt hlt hlt" "sal sal sal sal cst cst cst cst crd crd crd crd" "ins ins ins ins ins ins ins upc upc upc upc upc" "ins ins ins ins ins ins ins rec rec rec rec rec"}}
 @media(max-width:899px){.dash{grid-template-areas:"bal" "hlt" "sal" "cst" "crd" "upc" "ins" "rec"}}
+
+/* ---- collections + month-end pack ---- */
+body.packing>*:not(#pack){display:none!important}
+#pack{background:#fff;color:#111;min-height:100vh;font-family:Inter,system-ui,sans-serif}
+.pk-bar{display:flex;justify-content:space-between;padding:12px 16px;background:#101310;position:sticky;top:0}
+.pk{max-width:760px;margin:0 auto;padding:24px 16px 60px}
+.pk h1{font:700 26px 'Space Grotesk',sans-serif;margin:0}.pk h2{font:500 16px Inter;color:#555;margin:2px 0 8px}
+.pk h3{font:700 15px 'Space Grotesk',sans-serif;margin:26px 0 6px;border-bottom:2px solid #111;padding-bottom:4px}
+.pk table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px}.pk th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#666;padding:6px 0;border-bottom:1px solid #ccc}
+.pk td{padding:6px 0;border-bottom:1px solid #eee}.pk .r{text-align:right;font-variant-numeric:tabular-nums}.pk .tot td{font-weight:700;border-top:1px solid #111}.pk .xs{font-size:12px;color:#666}
+@media print{.pk-bar{display:none}.pk{padding:0}#pack{min-height:0}}

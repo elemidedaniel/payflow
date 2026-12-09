@@ -9,7 +9,9 @@ const items = async () => {
   if (PF.can('write')) for (const [t, l] of [['sold', 'Record a sale'], ['spent', 'Record a cost'], ['owed_me', 'Sold on credit'], ['i_owe', 'Bill I owe'], ['got_paid', 'Customer paid me'], ['i_paid', 'I paid a supplier'], ['transfer', 'Move money between accounts']])
     L.push({ g: 'Do', label: l, run: () => PF.add.open(t) });
   if (PF.can('read')) {
-    if (PF.can('write')) L.push({ g: 'Do', label: 'Import a bank statement', run: () => PF.acts.import() });
+    if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });
+  L.push({ g: 'Do', label: 'Month-end pack for my accountant', run: () => PF.acts.pack() });
+  if (PF.can('write')) L.push({ g: 'Do', label: 'Import a bank statement', run: () => PF.acts.import() });
     L.push({ g: 'Do', label: 'Repeating costs', run: () => PF.acts.recurring() });
     L.push({ g: 'Do', label: 'Download all entries (CSV)', run: () => { location.href = '/api/export/transactions.csv'; } });
     L.push({ g: 'Do', label: 'Share this month as a picture', run: () => PF.acts['share-card']({ dataset: {} }) });

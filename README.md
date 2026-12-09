@@ -42,3 +42,7 @@ Bank statement import and auto-categorising, reconciliation, repeating costs, th
 - If the screen looks old after an update, hold Shift and reload once. Updated versions now tell the browser not to reuse old files.
 - **Bank statement import** (Money > Import statement, or Settings, or Ctrl/Cmd+K): add a CSV from your bank, check each line, and import. Categories are suggested from what you have already filed, lines already in your books are unticked, and nothing is saved until you confirm.
 - **Repeating costs** (Settings, or Home > Coming up): rent, salaries and subscriptions. PayFlow reminds you, warns when upcoming costs could outrun your cash, and records the cost only when you tap Paid.
+
+## v6: Chase payments and month-end pack
+- **Chase late payments** (People > Customers, or Ctrl/Cmd+K): late customers ranked by amount and age, with a polite/firm/final WhatsApp message each. Nothing is sent automatically; reminders are logged so you see who was already nudged.
+- **Month-end pack** (Reports > Report, or Ctrl/Cmd+K): printable profit and loss, cash balances, debt ageing for an accountant. Use "Print or save as PDF".

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import analytics, recurring, statements, btypes, clock, insights, ledger, reports, security
+from . import analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
 from .db import get_db
 from .errors import BusinessError
 from .models import Account, Category, Invoice, Party, Setting, Txn, User
@@ -646,3 +646,22 @@ def recur_skip(rid: int, user: User = Depends(need("write")), db: Session = Depe
         raise BusinessError("That repeating cost does not exist.", "not_found", 404)
     r.next_date = recurring.advance(r, r.next_date)
     return recurring.view(r)
+
+
+# ---------------- collections ----------------
+@router.get("/collections")
+def collections_queue(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return collect.queue(db)
+
+
+class ReminderIn(BaseModel):
+    amount_kobo: int = 0
+    channel: str = "whatsapp"
+
+
+@router.post("/parties/{pid}/reminded")
+def party_reminded(pid: int, body: ReminderIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    if not db.get(Party, pid):
+        raise BusinessError("That customer does not exist.", "not_found", 404)
+    collect.log(db, user, pid, body.amount_kobo, body.channel)
+    return {"ok": True}

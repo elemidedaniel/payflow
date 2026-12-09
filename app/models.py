@@ -137,3 +137,16 @@ class Recurring(Base):
     last_paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+
+
+class Reminder(Base):
+    """A record that the owner nudged a customer, so nobody gets chased twice in a day."""
+    __tablename__ = "reminders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    party_id: Mapped[int] = mapped_column(ForeignKey("parties.id"))
+    sent_on: Mapped[date] = mapped_column(Date)
+    channel: Mapped[str] = mapped_column(String(12), default="whatsapp")
+    amount_kobo: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+    __table_args__ = (Index("ix_rem_party", "party_id"),)
