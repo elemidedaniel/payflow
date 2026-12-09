@@ -47,3 +47,40 @@ PF.acts.pack = async el => {
 PF.acts['pack-close'] = () => { document.getElementById('pack')?.remove(); document.body.classList.remove('packing'); };
 PF.acts['pack-print'] = () => window.print();
 })();
+
+/* ---------- reconcile a bank statement against the books ---------- */
+(() => {
+const { esc, fmt } = PF;
+const accts = () => PF.state.meta.accounts.filter(a => a.active);
+PF.acts.reconcile = () => {
+  const def = (accts().find(a => a.kind === 'bank') || accts()[0] || {}).id;
+  PF.sheet(`<div class="head"><h2>Check against your bank</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="muted sm" style="margin-bottom:14px">Add a bank statement and PayFlow shows what is on it but not in your books, and what is in your books but not on it. Nothing is changed.</p>
+    <label class="field"><span>Which account?</span><select class="inp" id="rc-acct">${accts().map(a => `<option value="${a.id}" ${a.id === def ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+    <label class="drop" for="rec-file"><b>Choose the statement file</b><small>.csv from your bank</small><input type="file" id="rec-file" accept=".csv,.txt,text/csv,text/plain" hidden></label>
+    <div class="err" id="rec-err"></div>`);
+  document.getElementById('rec-file').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return; const err = document.getElementById('rec-err');
+    if (f.size > 3e6) { err.textContent = 'That file is too big. Please use one under 3 MB.'; return; }
+    err.textContent = 'Comparing…';
+    try { const text = await f.text(); const acct = +document.getElementById('rc-acct').value;
+      PF._rec = { acct, text, d: await PF.post('/api/import/reconcile', { account_id: acct, csv_text: text }) }; PF.acts['rec-show'](); }
+    catch (x) { err.textContent = x.message; }
+  });
+};
+const line = (r, label) => `<div class="rcrow"><div><b>${esc(r.desc || r.note || 'Entry')}</b><div class="xs muted">${PF.short(r.date)} · ${label}</div></div><b class="mono ${r.kind === 'in' ? 'in' : 'out'}">${r.kind === 'in' ? '+' : '−'}${fmt(r.amount_kobo)}</b></div>`;
+PF.acts['rec-show'] = () => {
+  const { d } = PF._rec, S = d.summary;
+  PF.sheet(`<div class="head"><h2>Bank check</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="xs muted" style="margin-bottom:10px">${PF.short(d.from)} to ${PF.short(d.to)} · ${S.statement_lines} lines on the statement</p>
+    <div class="cells" style="grid-template-columns:repeat(3,1fr);margin:0 0 12px"><div class="cell"><span class="lbl">Matched</span><b class="mono in">${S.matched}</b></div><div class="cell"><span class="lbl">Not in books</span><b class="mono ${S.not_in_books ? 'out' : ''}">${S.not_in_books}</b></div><div class="cell"><span class="lbl">Not on bank</span><b class="mono ${S.not_on_statement ? 'out' : ''}">${S.not_on_statement}</b></div></div>
+    ${S.clean ? PF.empty('✅', 'Everything matches', 'Every line on the statement is in your books, and nothing extra is in your books for these dates.') : ''}
+    ${S.not_in_books ? `<h3 style="margin:8px 0 4px">On the bank, missing from your books</h3><p class="xs muted">Money moved that you have not recorded.</p>${d.not_in_books.map(r => line(r, 'bank only')).join('')}<button class="btn block" style="margin:10px 0" data-act="rec-import">Add these to my books</button>` : ''}
+    ${S.not_on_statement ? `<h3 style="margin:14px 0 4px">In your books, not on the bank</h3><p class="xs muted">Could be a wrong amount or date, a cash entry in the wrong account, or a payment not yet cleared.</p>${d.not_on_statement.map(r => line(r, 'books only')).join('')}` : ''}
+    <p class="xs muted" style="margin-top:12px">Lines match when the amount and direction are the same and the dates are within 2 days.</p>`);
+};
+PF.acts['rec-import'] = async () => {
+  const { acct, text } = PF._rec; await PF.acts.import();
+  document.getElementById('imp-acct').value = acct; PF.acts['imp-run'](text);
+};
+})();

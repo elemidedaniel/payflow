@@ -96,3 +96,21 @@ def test_cashier_cannot_import_or_edit_recurring(owner):
     owner.post("/api/auth/login", json={"username": "till", "password": "till2026"})
     assert owner.post("/api/import/preview", json={"account_id": 1, "csv_text": "x"}).status_code == 403
     assert owner.post("/api/recurring", json={"name": "a", "amount_kobo": 1, "frequency": "monthly", "next_date": "2027-01-01"}).status_code == 403
+
+
+def test_reconcile_finds_differences(owner):
+    a = acct(owner, "bank")
+    # book only the airtime (a day off) and one entry that is not on the statement
+    owner.post("/api/txns", json={"kind": "out", "amount_kobo": N(1500), "account_id": a, "date": "2026-12-02", "category_id": cat(owner, "Internet and data")}).status_code
+    owner.post("/api/txns", json={"kind": "out", "amount_kobo": N(777), "account_id": a, "date": "2026-12-02", "category_id": cat(owner, "Internet and data")})
+    r = owner.post("/api/import/reconcile", json={"account_id": a, "csv_text": CSV})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["summary"]["matched"] == 1 and d["matched"][0]["days_apart"] == 1
+    assert d["summary"]["not_in_books"] == 2 and d["summary"]["not_on_statement"] == 1 and not d["summary"]["clean"]
+    assert d["not_on_statement"][0]["amount_kobo"] == N(777)
+
+
+def test_reconcile_clean_and_bad_file(owner):
+    a = acct(owner, "bank")
+    assert owner.post("/api/import/reconcile", json={"account_id": a, "csv_text": "nothing useful here"}).status_code == 400

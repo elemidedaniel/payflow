@@ -5,7 +5,7 @@ import csv
 import io
 import re
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
@@ -169,3 +169,37 @@ def preview(db: Session, text: str, account_id: int) -> dict:
     return {"rows": ok, "skipped": bad[:20], "skipped_count": len(bad),
             "summary": {"count": len(ok), "duplicates": sum(1 for r in ok if r["duplicate"]), "unsorted": sum(1 for r in ok if r["category_id"] is None),
                         "in_kobo": sum(r["amount_kobo"] for r in ok if r["kind"] == "in"), "out_kobo": sum(r["amount_kobo"] for r in ok if r["kind"] == "out")}}
+
+
+def reconcile(db: Session, text: str, account_id: int, slack_days: int = 2) -> dict:
+    """Compare a bank statement with the books for one account. Matches one-to-one on kind, amount and a date within slack_days."""
+    rows = [r for r in read_rows(text) if r["date"] is not None and r["kind"] is not None]
+    if not rows:
+        raise BusinessError("No readable lines in that statement. Check it has a date and an amount on each line.")
+    if len(rows) > MAX_ROWS:
+        raise BusinessError(f"That file has {len(rows)} lines. Please use {MAX_ROWS} or fewer.")
+    lo, hi = min(r["date"] for r in rows), max(r["date"] for r in rows)
+    books = list(db.scalars(select(Txn).where(Txn.voided_at.is_(None), Txn.account_id == account_id, Txn.kind.in_(("in", "out")),
+                                              Txn.date >= lo - timedelta(days=slack_days), Txn.date <= hi + timedelta(days=slack_days)).order_by(Txn.date, Txn.id)))
+    used: set[int] = set()
+    matched, missing = [], []
+    for r in sorted(rows, key=lambda r: r["date"]):
+        best = None
+        for t in books:
+            if t.id in used or t.kind != r["kind"] or t.amount_kobo != r["amount_kobo"]:
+                continue
+            gap = abs((t.date - r["date"]).days)
+            if gap <= slack_days and (best is None or gap < best[0]):
+                best = (gap, t)
+        item = {"date": r["date"].isoformat(), "desc": r["desc"][:200], "kind": r["kind"], "amount_kobo": r["amount_kobo"]}
+        if best:
+            used.add(best[1].id)
+            matched.append({**item, "txn_id": best[1].id, "days_apart": best[0]})
+        else:
+            missing.append(item)
+    extra = [{"id": t.id, "date": t.date.isoformat(), "kind": t.kind, "amount_kobo": t.amount_kobo, "note": (t.note or "")[:120]}
+             for t in books if t.id not in used and lo <= t.date <= hi]
+    net = lambda L: sum(x["amount_kobo"] if x["kind"] == "in" else -x["amount_kobo"] for x in L)
+    return {"from": lo.isoformat(), "to": hi.isoformat(), "matched": matched, "not_in_books": missing, "not_on_statement": extra,
+            "summary": {"statement_lines": len(rows), "matched": len(matched), "not_in_books": len(missing), "not_on_statement": len(extra),
+                        "not_in_books_net_kobo": net(missing), "not_on_statement_net_kobo": net(extra), "clean": not missing and not extra}}

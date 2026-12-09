@@ -46,3 +46,6 @@ Bank statement import and auto-categorising, reconciliation, repeating costs, th
 ## v6: Chase payments and month-end pack
 - **Chase late payments** (People > Customers, or Ctrl/Cmd+K): late customers ranked by amount and age, with a polite/firm/final WhatsApp message each. Nothing is sent automatically; reminders are logged so you see who was already nudged.
 - **Month-end pack** (Reports > Report, or Ctrl/Cmd+K): printable profit and loss, cash balances, debt ageing for an accountant. Use "Print or save as PDF".
+
+## v7: Bank check (reconciliation)
+Money > Bank check (or Ctrl/Cmd+K): add a bank statement CSV and see what matches, what is on the bank but missing from your books (one tap to add), and what is in your books but not on the bank. Read-only until you choose to import. Also adds a `.gitignore` so `data/` (your real books) never reaches GitHub.

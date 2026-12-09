@@ -549,6 +549,12 @@ def import_preview(body: ImportPreviewIn, user: User = Depends(need("write")), d
     return statements.preview(db, body.csv_text, body.account_id)
 
 
+@router.post("/import/reconcile")
+def import_reconcile(body: ImportPreviewIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    ledger._check_account(db, body.account_id)
+    return statements.reconcile(db, body.csv_text, body.account_id)
+
+
 class ImportRow(BaseModel):
     date: dt.date
     kind: str

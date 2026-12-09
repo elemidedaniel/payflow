@@ -11,6 +11,7 @@ const items = async () => {
   if (PF.can('read')) {
     if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });
   L.push({ g: 'Do', label: 'Month-end pack for my accountant', run: () => PF.acts.pack() });
+  if (PF.can('write')) L.push({ g: 'Do', label: 'Check my books against the bank', run: () => PF.acts.reconcile() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Import a bank statement', run: () => PF.acts.import() });
     L.push({ g: 'Do', label: 'Repeating costs', run: () => PF.acts.recurring() });
     L.push({ g: 'Do', label: 'Download all entries (CSV)', run: () => { location.href = '/api/export/transactions.csv'; } });
