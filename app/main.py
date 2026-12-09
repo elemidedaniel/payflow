@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api import router
+from .backup import daily_backup
+from .db import Base, engine
+from .errors import BusinessError
+
+STATIC = Path(__file__).resolve().parent.parent / "static"
+
+
+def create_app() -> FastAPI:
+    daily_backup()
+    Base.metadata.create_all(engine)
+    app = FastAPI(title="PayFlow", docs_url=None, redoc_url=None)
+
+    @app.exception_handler(BusinessError)
+    async def _biz(_: Request, e: BusinessError):
+        return JSONResponse({"detail": e.message, "code": e.code}, status_code=e.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_: Request, e: RequestValidationError):
+        first = e.errors()[0] if e.errors() else {}
+        field = ".".join(str(x) for x in first.get("loc", [])[1:]) or "the form"
+        return JSONResponse({"detail": f"Please check {field}: {first.get('msg', 'invalid value')}.", "code": "invalid"}, status_code=422)
+
+    app.include_router(router)
+
+    @app.get("/healthz")
+    def health():
+        return {"ok": True}
+
+    @app.middleware("http")
+    async def no_stale_assets(request, call_next):
+        resp = await call_next(request)
+        if not request.url.path.startswith("/api/"):
+            resp.headers["cache-control"] = "no-cache"
+        return resp
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html", headers={"cache-control": "no-cache"})
+
+    app.mount("/", StaticFiles(directory=STATIC), name="static")
+    return app
+
+
+app = create_app()

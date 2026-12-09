@@ -1,0 +1,44 @@
+# PayFlow
+
+Money tracking and cash-flow advice for a small business. Phone-first, works in a browser, your books stay on your own computer.
+
+## Run it
+- Real business: `start.bat` (Windows) or `./start.sh`, then open http://localhost:8000 and follow the two-minute setup.
+- Practice business with four months of made-up data: `start-demo.bat` or `./start-demo.sh`, then open http://localhost:8001 and tap a role.
+  - owner / Pay-Flow-Boss-26, manager / Shelf-Stock-Mgr-26, cashier / till2026, accountant / Audit-Books-26
+- To use it from a phone on the same Wi-Fi, open `http://<computer's address>:8000`.
+- Tests: `python -m pytest -q tests`
+
+## What it does (Phase 1)
+- **+ button:** Sold, Spent, Sold on credit, Bought on credit, Customer paid, I paid a supplier, Move money. Amount first, everything else filled in. Undo on every save.
+- **Home:** cash today, how many weeks it lasts, warnings, who owes you, who you owe, last 30 days profit.
+- **People:** customers and suppliers, credit limits, ageing, how fast each pays, WhatsApp reminder text.
+- **Money:** every entry by month, search, filters, sort uncategorised entries.
+- **Reports:** profit and loss by month, where the money went, 6-month trend, owner's own money kept apart, CSV for the accountant, a shareable month card with no names on it.
+- **Insights:** rule-based findings (late customers, overdue bills, thin cash, cost jumps, owner taking more than profit, till differences, duplicates). Each says exactly why it appeared.
+- **Till close:** count the cash, see the difference.
+- **Roles:** owner, manager, cashier (sales only), accountant (view only). Passwords hashed, lockout after 5 wrong tries.
+- **Backups:** a copy of the books each day in `data/backups` (last 14 kept).
+
+## How the numbers work
+- Money is whole kobo. Credit sales count as income on the day of the sale; the payment later is only cash movement. Supplier bills work the same way for costs.
+- Payments go to the oldest bill first and cannot be more than what is owed.
+- Owner withdrawals and top-ups are not costs or income.
+- Transfers between accounts never change profit.
+
+## Not built yet (next phases)
+Bank statement import and auto-categorising, reconciliation, repeating costs, the 13-week cash forecast and health score, the Ask chat advisor, WhatsApp sending, offline entry that syncs later, tax tracking, month-end PDF, database migrations (the schema is created at first start; migrations arrive before the schema changes).
+
+## What's new in this version
+- **44 business types** in 8 groups (searchable dropdown at sign-up). Each type gets its own starter income and expense categories. You can add your own anytime (Settings > Categories).
+- **New sign-up wizard**: 3 steps, live password-strength meter, username suggested for you.
+- **New sign-in screen**: remembers your username, shows/hides password, forgot-password help.
+- **Change password** (Settings), **owner can reset staff passwords** (Settings > Team).
+- **Locked out owner?** `python -m app.cli reset-owner <username> <new password>`
+- Quick-action buttons on Home.
+- **New look**: dark glass theme with neon accents (Settings > Look switches Auto / Light / Dark) and a multi-column dashboard on desktop.
+- **Neo-Futurist redesign** (Obsidian and Electric Lime): flat layered surfaces, mono figures, an editorial home with a cash timeline you can hover, and a command palette. Press **Ctrl/Cmd + K** (or `/`) anywhere to search people, jump to a page or record something.
+- **Financial command centre**: balance history with D/W/M/Y periods and hover details, financial health score (with its formula shown), sales/costs/credit modules that open the underlying entries, expandable insights, and a Reports > Analytics tab (cash in vs out, 8-week projection once there are 8 weeks of records, money flow, category comparisons, ageing, accounts, activity heatmap).
+- If the screen looks old after an update, hold Shift and reload once. Updated versions now tell the browser not to reuse old files.
+- **Bank statement import** (Money > Import statement, or Settings, or Ctrl/Cmd+K): add a CSV from your bank, check each line, and import. Categories are suggested from what you have already filed, lines already in your books are unticked, and nothing is saved until you confirm.
+- **Repeating costs** (Settings, or Home > Coming up): rent, salaries and subscriptions. PayFlow reminds you, warns when upcoming costs could outrun your cash, and records the cost only when you tap Paid.

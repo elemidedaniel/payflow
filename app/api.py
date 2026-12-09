@@ -1,0 +1,648 @@
+from __future__ import annotations
+
+import csv
+import io
+import datetime as dt
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import analytics, recurring, statements, btypes, clock, insights, ledger, reports, security
+from .db import get_db
+from .errors import BusinessError
+from .models import Account, Category, Invoice, Party, Setting, Txn, User
+from .security import need, need_any
+
+router = APIRouter(prefix="/api")
+
+
+def setting(db: Session, key: str, default: str = "") -> str:
+    row = db.get(Setting, key)
+    return row.value if row else default
+
+
+def put_setting(db: Session, key: str, value: str) -> None:
+    row = db.get(Setting, key)
+    if row:
+        row.value = value
+    else:
+        db.add(Setting(key=key, value=value))
+
+
+def user_out(u: User) -> dict:
+    return {"id": u.id, "name": u.name, "username": u.username, "role": u.role, "active": u.active}
+
+
+# ---------------- auth ----------------
+class SetupIn(BaseModel):
+    business: str = Field(min_length=2, max_length=80)
+    owner_name: str = Field(min_length=2, max_length=80)
+    username: str = Field(min_length=3, max_length=40)
+    password: str
+    business_type: str = "other"
+    business_type_other: str = ""
+    opening_cash_kobo: int = 0
+    opening_bank_kobo: int = 0
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+@router.get("/business-types")
+def business_types():
+    return btypes.public()
+
+
+@router.get("/auth/status")
+def status(db: Session = Depends(get_db)):
+    import os
+    return {"needs_setup": (db.scalar(select(func.count(User.id))) or 0) == 0, "business": setting(db, "business"), "demo": os.getenv("PAYFLOW_DEMO") == "1",
+            "type_icon": (btypes.get(setting(db, "business_type", "other")) or btypes.BY_KEY["other"])["icon"]}
+
+
+@router.post("/auth/setup")
+def setup(body: SetupIn, response: Response, db: Session = Depends(get_db)):
+    if (db.scalar(select(func.count(User.id))) or 0) > 0:
+        raise BusinessError("PayFlow is already set up.", "setup", 409)
+    uname = body.username.strip().lower()
+    security.check_password(body.password, "owner", uname)
+    u = User(name=body.owner_name.strip(), username=uname, pw_hash=security.hash_pw(body.password), role="owner")
+    db.add(u)
+    put_setting(db, "business", body.business.strip())
+    if not btypes.get(body.business_type):
+        raise BusinessError("Choose the kind of business you run.")
+    put_setting(db, "business_type", btypes.get(body.business_type)["key"])
+    put_setting(db, "business_type_other", body.business_type_other.strip()[:60])
+    ledger.seed_categories(db, body.business_type)
+    for v in (body.opening_cash_kobo, body.opening_bank_kobo):
+        if int(v) < 0 or int(v) > ledger.MAX_KOBO:
+            raise BusinessError("Check the amounts you entered.")
+    db.add(Account(name="Cash in hand", kind="cash", opening_kobo=int(body.opening_cash_kobo)))
+    db.add(Account(name="Bank account", kind="bank", opening_kobo=int(body.opening_bank_kobo)))
+    db.flush()
+    security.audit(db, u.id, "setup", body.business)
+    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", max_age=14 * 86400)
+    return {"user": user_out(u)}
+
+
+@router.post("/auth/login")
+def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
+    u = security.login(db, body.username, body.password)
+    security.audit(db, u.id, "login")
+    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", max_age=14 * 86400)
+    return {"user": user_out(u)}
+
+
+@router.post("/auth/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    t = request.cookies.get(security.COOKIE)
+    if t:
+        security.end_session(db, t)
+    response.delete_cookie(security.COOKIE)
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+def me(user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    return {"user": user_out(user), "business": setting(db, "business"), "caps": sorted(security.CAPS.get(user.role, set()))}
+
+
+# ---------------- setup data ----------------
+@router.get("/meta")
+def meta(user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    bal = ledger.account_balances(db)
+    bt = btypes.get(setting(db, "business_type", "other")) or btypes.BY_KEY["other"]
+    return {"business": setting(db, "business"), "business_type": {"key": bt["key"], "label": setting(db, "business_type_other") or bt["label"], "icon": bt["icon"]}, "today": clock.today().isoformat(),
+            "accounts": [{"id": a.id, "name": a.name, "kind": a.kind, "active": a.active, **({"balance_kobo": bal.get(a.id, 0)} if "read" in security.CAPS[user.role] else {})} for a in db.scalars(select(Account).order_by(Account.id))],
+            "categories": [{"id": c.id, "name": c.name, "kind": c.kind, "icon": c.icon, "active": c.active} for c in db.scalars(select(Category).order_by(Category.id))]}
+
+
+class AccountIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    kind: str = "bank"
+    opening_kobo: int = 0
+
+
+@router.post("/accounts")
+def add_account(body: AccountIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    if body.kind not in ("cash", "bank", "wallet", "pos"):
+        raise BusinessError("Choose cash, bank, wallet or POS.")
+    a = Account(name=body.name.strip(), kind=body.kind, opening_kobo=int(body.opening_kobo))
+    db.add(a)
+    db.flush()
+    security.audit(db, user.id, "account.add", a.name)
+    return {"id": a.id}
+
+
+@router.put("/accounts/{aid}")
+def edit_account(aid: int, body: AccountIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    a = db.get(Account, aid)
+    if not a:
+        raise BusinessError("Not found.", status=404)
+    a.name = body.name.strip()
+    a.opening_kobo = int(body.opening_kobo)
+    security.audit(db, user.id, "account.edit", a.name)
+    return {"ok": True}
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    kind: str
+    icon: str = ""
+
+
+@router.post("/categories")
+def add_category(body: CategoryIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    if body.kind not in ("income", "expense"):
+        raise BusinessError("Choose income or cost.")
+    name = body.name.strip()
+    if not name:
+        raise BusinessError("Give the category a name.")
+    if db.scalar(select(Category).where(func.lower(Category.name) == name.lower())):
+        raise BusinessError(f"You already have a category called {name}.")
+    c = Category(name=name, kind=body.kind, icon=(body.icon or "").strip()[:8] or ledger.icon_for(name, body.kind))
+    db.add(c)
+    db.flush()
+    security.audit(db, user.id, "category.add", c.name)
+    return {"id": c.id, "name": c.name, "kind": c.kind, "icon": c.icon}
+
+
+class BusinessIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    business_type: str
+    business_type_other: str = ""
+
+
+@router.put("/business")
+def edit_business(body: BusinessIn, user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    if not btypes.get(body.business_type):
+        raise BusinessError("Choose the kind of business you run.")
+    put_setting(db, "business", body.name.strip())
+    put_setting(db, "business_type", btypes.get(body.business_type)["key"])
+    put_setting(db, "business_type_other", body.business_type_other.strip()[:60])
+    added = ledger.seed_categories(db, body.business_type)
+    security.audit(db, user.id, "business.edit", body.name)
+    return {"ok": True, "categories_added": added}
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str
+
+
+@router.post("/auth/password")
+def change_password(body: PasswordIn, user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    if not security.verify_pw(body.current, user.pw_hash):
+        raise BusinessError("Your current password is not right.", "login")
+    security.check_password(body.new, user.role, user.username)
+    user.pw_hash = security.hash_pw(body.new)
+    security.audit(db, user.id, "password.change")
+    return {"ok": True}
+
+
+class ResetIn(BaseModel):
+    password: str
+
+
+@router.put("/users/{uid}/password")
+def reset_password(uid: int, body: ResetIn, user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    u = db.get(User, uid)
+    if not u or u.role == "owner":
+        raise BusinessError("That person's password cannot be reset here.")
+    security.check_password(body.password, u.role, u.username)
+    u.pw_hash = security.hash_pw(body.password)
+    security.audit(db, user.id, "password.reset", u.username)
+    return {"ok": True}
+
+
+# ---------------- people ----------------
+class PartyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    kind: str
+    phone: str = ""
+    credit_limit_kobo: int = 0
+    note: str = ""
+
+
+def _party_rows(db: Session):
+    recv, pay = ledger.owed_totals(db, "receivable"), ledger.owed_totals(db, "payable")
+    late: dict[int, int] = {}
+    for v in ledger.open_invoices(db, "receivable") + ledger.open_invoices(db, "payable"):
+        if v["status"] == "overdue":
+            late[v["party_id"]] = max(late.get(v["party_id"], 0), v["days_overdue"])
+    out = []
+    for p in db.scalars(select(Party).where(Party.active.is_(True)).order_by(Party.name)):
+        owed = (recv if p.kind == "customer" else pay)["by_party"].get(p.id, 0)
+        out.append({"id": p.id, "name": p.name, "kind": p.kind, "phone": p.phone, "credit_limit_kobo": p.credit_limit_kobo, "owed_kobo": owed, "days_overdue": late.get(p.id, 0), "note": p.note})
+    return out
+
+
+@router.get("/parties")
+def parties(user: User = Depends(need_any("read", "till")), db: Session = Depends(get_db)):
+    rows = _party_rows(db)
+    if "read" not in security.CAPS[user.role]:
+        rows = [{"id": r["id"], "name": r["name"], "kind": r["kind"]} for r in rows]
+    return rows
+
+
+@router.post("/parties")
+def add_party(body: PartyIn, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db)):
+    if body.kind not in ("customer", "supplier"):
+        raise BusinessError("Choose customer or supplier.")
+    name = body.name.strip()
+    if db.scalar(select(Party).where(func.lower(Party.name) == name.lower(), Party.kind == body.kind, Party.active.is_(True))):
+        raise BusinessError(f"You already have a {body.kind} called {name}.")
+    p = Party(name=name, kind=body.kind, phone=body.phone.strip(), credit_limit_kobo=max(0, int(body.credit_limit_kobo)), note=body.note.strip()[:200])
+    db.add(p)
+    db.flush()
+    security.audit(db, user.id, "party.add", p.name)
+    return {"id": p.id, "name": p.name}
+
+
+@router.put("/parties/{pid}")
+def edit_party(pid: int, body: PartyIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    p = db.get(Party, pid)
+    if not p:
+        raise BusinessError("Not found.", status=404)
+    p.name, p.phone, p.note = body.name.strip(), body.phone.strip(), body.note.strip()[:200]
+    p.credit_limit_kobo = max(0, int(body.credit_limit_kobo))
+    security.audit(db, user.id, "party.edit", p.name)
+    return {"ok": True}
+
+
+@router.get("/parties/{pid}")
+def party_detail(pid: int, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    p = db.get(Party, pid)
+    if not p:
+        raise BusinessError("Not found.", status=404)
+    kind = "receivable" if p.kind == "customer" else "payable"
+    invs = list(db.scalars(select(Invoice).where(Invoice.party_id == pid, Invoice.voided_at.is_(None)).order_by(Invoice.issue_date.desc(), Invoice.id.desc())))
+    paid = ledger.paid_map(db, [i.id for i in invs]) if invs else {}
+    views = [ledger.invoice_view(i, paid.get(i.id, 0)) for i in invs]
+    cats, parties_, an = ledger.lookups(db)
+    txns = [ledger.txn_view(t, cats, parties_, an) for t in db.scalars(select(Txn).where(Txn.party_id == pid, Txn.voided_at.is_(None)).order_by(Txn.date.desc(), Txn.id.desc()).limit(60))]
+    owed = sum(v["open_kobo"] for v in views)
+    pay_days = []
+    for t in db.execute(select(Txn.invoice_id, func.max(Txn.date)).where(Txn.party_id == pid, Txn.voided_at.is_(None), Txn.invoice_id.is_not(None)).group_by(Txn.invoice_id)):
+        v = next((x for x in views if x["id"] == t[0] and x["status"] == "paid"), None)
+        if v:
+            pay_days.append((t[1] - date.fromisoformat(v["issue_date"])).days)
+    return {"party": {"id": p.id, "name": p.name, "kind": p.kind, "phone": p.phone, "credit_limit_kobo": p.credit_limit_kobo, "note": p.note},
+            "owed_kobo": owed, "invoices": views, "txns": txns, "kind": kind,
+            "avg_days_to_pay": round(sum(pay_days) / len(pay_days)) if pay_days else None,
+            "lifetime_kobo": sum(v["total_kobo"] for v in views)}
+
+
+class SettleIn(BaseModel):
+    amount_kobo: int
+    account_id: int
+    date: dt.date | None = None
+    note: str = ""
+    invoice_id: int | None = None
+
+
+@router.post("/parties/{pid}/settle")
+def settle(pid: int, body: SettleIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    rows = ledger.settle(db, user, party_id=pid, amount_kobo=body.amount_kobo, account_id=body.account_id, date_=body.date, note=body.note, invoice_id=body.invoice_id)
+    return {"ok": True, "payments": len(rows)}
+
+
+# ---------------- money ----------------
+class TxnIn(BaseModel):
+    kind: str
+    amount_kobo: int
+    account_id: int
+    date: dt.date | None = None
+    category_id: int | None = None
+    party_id: int | None = None
+    note: str = ""
+    to_account_id: int | None = None
+
+
+@router.post("/txns")
+def add_txn(body: TxnIn, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db)):
+    if "write" not in security.CAPS[user.role] and (body.kind != "in" or (body.date and body.date != clock.today())):
+        raise BusinessError("Cashiers can record today's sales only.", "forbidden", 403)
+    t = ledger.add_txn(db, user, kind=body.kind, amount_kobo=body.amount_kobo, account_id=body.account_id, date_=body.date, category_id=body.category_id,
+                       party_id=body.party_id, note=body.note, to_account_id=body.to_account_id)
+    return {"id": t.id}
+
+
+@router.get("/txns")
+def list_txns(user: User = Depends(need_any("read", "till")), db: Session = Depends(get_db), kind: str | None = None, month: str | None = None,
+              q: str | None = None, account_id: int | None = None, party_id: int | None = None, unsorted: bool = False, limit: int = Query(200, le=1000), today_only: bool = False):
+    stmt = select(Txn).where(Txn.voided_at.is_(None))
+    if "read" not in security.CAPS[user.role]:
+        stmt = stmt.where(Txn.date == clock.today(), Txn.created_by == user.id)
+    if today_only:
+        stmt = stmt.where(Txn.date == clock.today())
+    if kind:
+        stmt = stmt.where(Txn.kind == kind)
+    if month:
+        s, e = reports.month_range(month)
+        stmt = stmt.where(Txn.date >= s, Txn.date <= e)
+    if account_id:
+        stmt = stmt.where(Txn.account_id == account_id)
+    if party_id:
+        stmt = stmt.where(Txn.party_id == party_id)
+    if unsorted:
+        stmt = stmt.where(Txn.category_id.is_(None), Txn.kind.in_(("in", "out")), Txn.invoice_id.is_(None))
+    rows = list(db.scalars(stmt.order_by(Txn.date.desc(), Txn.id.desc()).limit(limit)))
+    cats, parties_, an = ledger.lookups(db)
+    out = [ledger.txn_view(t, cats, parties_, an) for t in rows]
+    if q:
+        ql = q.lower()
+        out = [t for t in out if ql in (t["note"] + " " + t["category"] + " " + t["party"] + " " + str(t["amount_kobo"] // 100)).lower()]
+    return out
+
+
+@router.delete("/txns/{tid}")
+def void_txn(tid: int, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    ledger.void_txn(db, user, tid)
+    return {"ok": True}
+
+
+class SortIn(BaseModel):
+    category_id: int
+
+
+@router.put("/txns/{tid}/category")
+def sort_txn(tid: int, body: SortIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    t = db.get(Txn, tid)
+    if not t or t.voided_at or t.kind == "transfer":
+        raise BusinessError("That entry was not found.", status=404)
+    ledger._check_category(db, body.category_id, t.kind)
+    t.category_id = body.category_id
+    security.audit(db, user.id, "txn.sort", f"#{t.id}")
+    return {"ok": True}
+
+
+class InvoiceIn(BaseModel):
+    kind: str
+    party_id: int
+    total_kobo: int
+    issue_date: dt.date | None = None
+    due_date: dt.date | None = None
+    category_id: int | None = None
+    note: str = ""
+    force: bool = False
+
+
+@router.post("/invoices")
+def add_invoice(body: InvoiceIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    inv = ledger.create_invoice(db, user, kind=body.kind, party_id=body.party_id, total_kobo=body.total_kobo, issue=body.issue_date, due=body.due_date,
+                                category_id=body.category_id, note=body.note, force=body.force)
+    return {"id": inv.id, "number": inv.number}
+
+
+@router.get("/invoices")
+def list_invoices(user: User = Depends(need("read")), db: Session = Depends(get_db), kind: str = "receivable", status: str | None = None):
+    invs = list(db.scalars(select(Invoice).where(Invoice.kind == kind, Invoice.voided_at.is_(None)).order_by(Invoice.due_date, Invoice.id)))
+    paid = ledger.paid_map(db, [i.id for i in invs]) if invs else {}
+    views = [ledger.invoice_view(i, paid.get(i.id, 0)) for i in invs]
+    if status == "open":
+        views = [v for v in views if v["open_kobo"] > 0]
+    return views
+
+
+@router.delete("/invoices/{iid}")
+def void_invoice(iid: int, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    ledger.void_invoice(db, user, iid)
+    return {"ok": True}
+
+
+class CloseIn(BaseModel):
+    account_id: int
+    counted_kobo: int
+
+
+@router.post("/close")
+def close(body: CloseIn, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db)):
+    return ledger.close_day(db, user, account_id=body.account_id, counted_kobo=body.counted_kobo)
+
+
+@router.get("/close/expected")
+def close_expected(account_id: int, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db)):
+    return {"expected_kobo": ledger.expected_in_till(db, account_id)}
+
+
+@router.get("/till")
+def till(user: User = Depends(need("till")), db: Session = Depends(get_db)):
+    today = clock.today()
+    rows = list(db.scalars(select(Txn).where(Txn.voided_at.is_(None), Txn.date == today, Txn.created_by == user.id, Txn.kind == "in").order_by(Txn.id.desc())))
+    cats, parties_, an = ledger.lookups(db)
+    return {"total_kobo": sum(t.amount_kobo for t in rows), "count": len(rows), "items": [ledger.txn_view(t, cats, parties_, an) for t in rows]}
+
+
+# ---------------- reports ----------------
+@router.get("/reports/home")
+def r_home(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return reports.home(db)
+
+
+@router.get("/reports/cashflow")
+def r_cashflow(period: str = "w", user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return analytics.cashflow(db, period)
+
+
+@router.get("/reports/analytics")
+def r_analytics(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return analytics.analytics(db)
+
+
+@router.get("/reports/pnl")
+def r_pnl(month: str | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    s, e = reports.month_range(month)
+    p = reports.pnl(db, s, e)
+    ps = reports.add_months(s, -1)
+    p["prev"] = {k: v for k, v in reports.pnl(db, ps, reports.month_range(f"{ps.year}-{ps.month:02d}")[1]).items() if k.endswith("_kobo")}
+    p["label"] = f"{reports.MONTHS[s.month - 1]} {s.year}"
+    p["month"] = f"{s.year}-{s.month:02d}"
+    return p
+
+
+@router.get("/reports/trend")
+def r_trend(months: int = Query(6, ge=2, le=24), user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return reports.trend(db, months)
+
+
+@router.get("/reports/insights")
+def r_insights(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return insights.findings(db)
+
+
+@router.get("/reports/share")
+def r_share(month: str | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return reports.share_card(db, month, setting(db, "business"))
+
+
+@router.get("/export/transactions.csv")
+def export_csv(month: str | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    stmt = select(Txn).where(Txn.voided_at.is_(None)).order_by(Txn.date, Txn.id)
+    if month:
+        s, e = reports.month_range(month)
+        stmt = stmt.where(Txn.date >= s, Txn.date <= e)
+    cats, parties_, an = ledger.lookups(db)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Date", "Type", "Amount (NGN)", "Account", "Category", "Customer or supplier", "Invoice", "Note"])
+    invs = {i.id: i.number for i in db.scalars(select(Invoice))}
+    for t in db.scalars(stmt):
+        v = ledger.txn_view(t, cats, parties_, an)
+        w.writerow([v["date"], {"in": "Money in", "out": "Money out", "transfer": "Moved"}[t.kind], f"{t.amount_kobo / 100:.2f}", v["account"], v["category"], v["party"], invs.get(t.invoice_id, ""), t.note])
+    return PlainTextResponse(buf.getvalue(), headers={"content-disposition": f"attachment; filename=payflow-{month or 'all'}.csv"}, media_type="text/csv")
+
+
+# ---------------- team ----------------
+class UserIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    username: str = Field(min_length=3, max_length=40)
+    password: str
+    role: str
+
+
+@router.get("/users")
+def users(user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
+
+
+@router.post("/users")
+def add_user(body: UserIn, user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    if body.role not in ("manager", "cashier", "accountant"):
+        raise BusinessError("Choose manager, cashier or accountant.")
+    uname = body.username.strip().lower()
+    if db.scalar(select(User).where(User.username == uname)):
+        raise BusinessError("That username is taken.")
+    security.check_password(body.password, body.role, uname)
+    u = User(name=body.name.strip(), username=uname, pw_hash=security.hash_pw(body.password), role=body.role)
+    db.add(u)
+    db.flush()
+    security.audit(db, user.id, "user.add", f"{uname} {body.role}")
+    return user_out(u)
+
+
+@router.delete("/users/{uid}")
+def deactivate(uid: int, user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    u = db.get(User, uid)
+    if not u or u.role == "owner":
+        raise BusinessError("That person cannot be removed.")
+    u.active = False
+    security.audit(db, user.id, "user.off", u.username)
+    return {"ok": True}
+
+
+# ---------------- statement import ----------------
+class ImportPreviewIn(BaseModel):
+    account_id: int
+    csv_text: str = Field(max_length=3_000_000)
+
+
+@router.post("/import/preview")
+def import_preview(body: ImportPreviewIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    ledger._check_account(db, body.account_id)
+    return statements.preview(db, body.csv_text, body.account_id)
+
+
+class ImportRow(BaseModel):
+    date: dt.date
+    kind: str
+    amount_kobo: int
+    category_id: int | None = None
+    party_id: int | None = None
+    note: str = ""
+
+
+class ImportCommitIn(BaseModel):
+    account_id: int
+    rows: list[ImportRow] = Field(max_length=statements.MAX_ROWS)
+
+
+@router.post("/import/commit")
+def import_commit(body: ImportCommitIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    if not body.rows:
+        raise BusinessError("There is nothing to import.")
+    n = 0
+    for i, r in enumerate(body.rows, 1):
+        if r.kind not in ("in", "out"):
+            raise BusinessError(f"Line {i}: unknown kind of entry.")
+        try:
+            ledger.add_txn(db, user, kind=r.kind, amount_kobo=r.amount_kobo, account_id=body.account_id, date_=r.date, category_id=r.category_id, party_id=r.party_id, note=r.note)
+        except BusinessError as e:
+            raise BusinessError(f"Line {i}: {e.message}") from e
+        n += 1
+    security.audit(db, user.id, "import", f"{n} entries into account {body.account_id}")
+    return {"imported": n}
+
+
+# ---------------- repeating costs ----------------
+class RecurIn(BaseModel):
+    name: str
+    amount_kobo: int
+    frequency: str
+    next_date: dt.date
+    category_id: int | None = None
+    account_id: int | None = None
+    party_id: int | None = None
+
+
+@router.get("/recurring")
+def recur_list(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    t = clock.today()
+    items = [recurring.view(r, t) for r in recurring.active(db)]
+    return {"items": items, "due_14_kobo": sum(i["amount_kobo"] for i in items if i["days_until"] <= 14)}
+
+
+@router.post("/recurring")
+def recur_add(body: RecurIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    r = recurring.create(db, user, **body.model_dump())
+    return recurring.view(r)
+
+
+@router.put("/recurring/{rid}")
+def recur_edit(rid: int, body: RecurIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    r = db.get(recurring.Recurring, rid)
+    if not r or not r.active:
+        raise BusinessError("That repeating cost does not exist.", "not_found", 404)
+    recurring._check(db, body.name, body.amount_kobo, body.frequency, body.category_id, body.account_id)
+    r.name, r.amount_kobo, r.frequency, r.next_date, r.anchor_day = body.name.strip()[:80], body.amount_kobo, body.frequency, body.next_date, body.next_date.day
+    r.category_id, r.account_id, r.party_id = body.category_id, body.account_id, body.party_id
+    return recurring.view(r)
+
+
+@router.delete("/recurring/{rid}")
+def recur_stop(rid: int, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    r = db.get(recurring.Recurring, rid)
+    if r:
+        r.active = False
+        security.audit(db, user.id, "recurring.stop", r.name)
+    return {"ok": True}
+
+
+class RecurPayIn(BaseModel):
+    account_id: int
+    amount_kobo: int | None = None
+    date: dt.date | None = None
+
+
+@router.post("/recurring/{rid}/pay")
+def recur_pay(rid: int, body: RecurPayIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    r = db.get(recurring.Recurring, rid)
+    if not r or not r.active:
+        raise BusinessError("That repeating cost does not exist.", "not_found", 404)
+    t = recurring.pay(db, user, r, account_id=body.account_id, amount_kobo=body.amount_kobo, on=body.date)
+    return {"txn_id": t.id, **recurring.view(r)}
+
+
+@router.post("/recurring/{rid}/skip")
+def recur_skip(rid: int, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    r = db.get(recurring.Recurring, rid)
+    if not r or not r.active:
+        raise BusinessError("That repeating cost does not exist.", "not_found", 404)
+    r.next_date = recurring.advance(r, r.next_date)
+    return recurring.view(r)
