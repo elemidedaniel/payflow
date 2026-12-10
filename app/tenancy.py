@@ -137,3 +137,29 @@ def destroy(slug: str) -> None:
     else:
         for suffix in ("", "-wal", "-shm"):
             core.Path(url[len("sqlite:///"):] + suffix).unlink(missing_ok=True)
+
+
+def upgrade_all() -> int:
+    """After an update, bring every business up to the newest database layout. Takes a safety copy of each file first."""
+    from . import backup, migrate
+    n = 0
+    for slug in all_slugs():
+        url, schema = _url(slug)
+        if schema is None:
+            backup.daily_backup(url)
+        migrate.upgrade(engine_for(slug))
+        n += 1
+    return n
+
+
+def may_get_certificate(domain: str) -> bool:
+    """Caddy asks this before it requests an HTTPS certificate, so only real businesses get one."""
+    d, b = (domain or "").strip().lower().rstrip("."), base_domain()
+    if not multi():
+        return False
+    if d in (b, "www." + b):
+        return True
+    if not d.endswith("." + b):
+        return False
+    label = d[: -len(b) - 1]
+    return bool(SLUG.match(label)) and label not in RESERVED and exists(label)

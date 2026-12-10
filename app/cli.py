@@ -1,9 +1,10 @@
 """Owner tools for when the screen cannot help. Run on the computer where PayFlow is installed.
 
-    python -m app.cli reset-owner <username> <new password>
+    python -m app.cli reset-owner <username> <new password> [business-address]   (address only on hosted sites)
     python -m app.cli backup [folder]        copy the books to a safe file (default ~/PayFlow-backups)
     python -m app.cli restore <backup file>  put a backup back (the current books are backed up first)
     python -m app.cli reset                  back up, then clear the books for a fresh start
+    python -m app.cli backup-all [folder]    hosted sites: save every business (keeps the newest 14 of each)
 The practice business (data/demo.db) is never touched unless you started PayFlow in practice mode.
 """
 import sys
@@ -28,6 +29,14 @@ def main(argv: list[str]) -> int:
     from pathlib import Path
 
     from . import backup
+    if argv and argv[0] == "backup-all":
+        try:
+            files = backup.backup_all(Path(argv[1]).expanduser() if len(argv) > 1 else backup.default_dir())
+        except (RuntimeError, FileNotFoundError) as e:
+            print(e)
+            return 1
+        print(f"Saved {len(files)} backup file(s).")
+        return 0
     if argv and argv[0] in ("backup", "restore", "reset"):
         try:
             pg = backup.is_postgres()
@@ -72,11 +81,19 @@ def main(argv: list[str]) -> int:
         except (RuntimeError, FileNotFoundError) as e:
             print(e)
             return 1
-    if len(argv) != 3 or argv[0] != "reset-owner":
+    if len(argv) not in (3, 4) or argv[0] != "reset-owner":
         print(__doc__)
         return 2
-    _, username, password = argv
-    with SessionLocal() as db:
+    username, password = argv[1], argv[2]
+    factory = SessionLocal
+    if len(argv) == 4:
+        from . import tenancy
+        try:
+            factory = tenancy.session_factory(tenancy.check_slug(argv[3]))
+        except Exception as e:
+            print(getattr(e, "message", str(e)))
+            return 1
+    with factory() as db:
         u = db.scalar(select(User).where(User.username == username.lower(), User.role == "owner"))
         if not u:
             print("No owner with that username.")

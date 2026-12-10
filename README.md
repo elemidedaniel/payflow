@@ -88,3 +88,11 @@ Not built yet (need outside accounts or servers): hosted multi-business, live ba
 ## v13: Bookkeeper agent and "Say it"
 - **Bookkeeper agent**: finds entries with no category, matches them from your past habits and keyword rules, and uses AI (if a Groq key is set) only for the rest. One suggestion lists every entry with its proposed category; untick any you disagree with, then apply. AI answers are checked: unknown ids, or an income category on money out, are discarded. Entries changed since the suggestion are left alone.
 - **Say it** (Home, Assistant, or Ctrl/Cmd+K): type "Sold 3 bags of rice to Ade, 150k". PayFlow reads amount, in/out, customer, day (today or "yesterday"), and category, shows a draft, and saves only when you tap Save. Amounts come only from your own words ("3 bags" is not money; "150k", "N45,000", "₦1.5m" are). If two amounts appear it asks which. AI, if available, may only decide in-or-out. Sales on credit are pointed to "On credit".
+
+## v14: Hosting many businesses
+- **Many businesses on one site** (off by default): each business gets its own address (`name.yourdomain.com`) and its own private database (a Postgres schema, or a SQLite file). One business can never see another's books; sessions, passwords and login lockouts are per business.
+- **Sign-up on the main address**: "Create your business" with a web address check, then the owner is signed in once automatically. "Find my business" takes a returning owner to their address.
+- **Updates are safe**: on start, every business is upgraded to the newest layout (SQLite files get a safety copy first).
+- **Backups**: `python -m app.cli backup-all [folder]` saves everything (one dump on Postgres, one file per business on SQLite) and keeps the newest 14. `reset-owner <username> <password> <business-address>` works for hosted owners.
+- **Deploy**: `Dockerfile`, `docker-compose.yml` (Postgres + app + automatic HTTPS + nightly backups) and `Caddyfile`. Certificates are only issued for the main address and businesses that exist. Follow `DEPLOY.md`.
+- The Docker image build and real certificates were not run where this was built; everything else (including the Postgres schema setup) was tested.

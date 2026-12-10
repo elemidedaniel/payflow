@@ -105,3 +105,26 @@ def default_name(db_url: str | None = None) -> str:
 
 def default_dir() -> Path:
     return Path.home() / "PayFlow-backups"
+
+
+def backup_all(folder: Path, keep: int = 14) -> list[Path]:
+    """One call that saves everything: the main books and every hosted business. Postgres is a single dump (it holds all businesses)."""
+    from . import tenancy
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    made: list[Path] = []
+    if is_postgres():
+        made.append(make(folder / f"payflow-all-{stamp}.dump"))
+        prefixes = ["payflow-all-"]
+    else:
+        prefixes = []
+        if db_path().exists():
+            made.append(make(folder / f"main-{stamp}.db"))
+            prefixes.append("main-")
+        for slug in tenancy.all_slugs():
+            made.append(make(folder / f"{slug}-{stamp}.db", tenancy._url(slug)[0]))
+            prefixes.append(slug + "-")
+    for pre in set(prefixes):
+        olds = sorted((f for f in folder.glob(pre + "*") if f.name[len(pre):len(pre) + 8].isdigit()), key=lambda f: f.stat().st_mtime)
+        for old in olds[:-keep]:
+            old.unlink()
+    return made

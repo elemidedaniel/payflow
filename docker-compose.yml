@@ -1,0 +1,55 @@
+# PayFlow for many businesses on one server: Postgres + the app + automatic HTTPS (Caddy) + nightly backups.
+# Start:   docker compose up -d --build
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: payflow
+      POSTGRES_DB: payflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payflow"]
+      interval: 10s
+      retries: 6
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PAYFLOW_DB_URL: postgresql://payflow:${POSTGRES_PASSWORD}@db/payflow
+      PAYFLOW_MULTI: "1"
+      PAYFLOW_BASE_DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      PAYFLOW_SECURE_COOKIES: "1"
+    volumes: [appdata:/data]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+
+  backup:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PAYFLOW_DB_URL: postgresql://payflow:${POSTGRES_PASSWORD}@db/payflow
+      PAYFLOW_MULTI: "1"
+      PAYFLOW_BASE_DOMAIN: ${DOMAIN}
+    volumes: [./backups:/backups]
+    user: root
+    command: ["sh", "-c", "while true; do python -m app.cli backup-all /backups; sleep 86400; done"]
+
+volumes: {pgdata: {}, appdata: {}, caddydata: {}, caddyconfig: {}}

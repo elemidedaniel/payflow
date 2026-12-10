@@ -19,6 +19,9 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 def create_app() -> FastAPI:
     daily_backup()
     migrate.upgrade()
+    from . import tenancy
+    if tenancy.multi():
+        tenancy.upgrade_all()
     app = FastAPI(title="PayFlow", docs_url=None, redoc_url=None)
 
     @app.exception_handler(BusinessError)
@@ -33,6 +36,13 @@ def create_app() -> FastAPI:
 
     app.include_router(router)
 
+    @app.get("/_ask")
+    def ask_certificate(domain: str = ""):
+        from . import tenancy
+        if not tenancy.may_get_certificate(domain):
+            return JSONResponse({"ok": False}, status_code=404)
+        return {"ok": True}
+
     @app.get("/healthz")
     def health():
         return {"ok": True}
@@ -40,6 +50,9 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def find_business(request, call_next):
         from . import tenancy
+        if request.url.path in ("/healthz", "/_ask"):
+            request.state.tenant, request.state.root = None, False
+            return await call_next(request)
         try:
             request.state.tenant, request.state.root = tenancy.resolve(request)
         except BusinessError as e:

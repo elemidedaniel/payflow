@@ -13,6 +13,9 @@ PF.boot = async () => {
   let st;
   try { st = await PF.get('/api/auth/status'); } catch (e) { root().innerHTML = `<div class="auth2"><div class="acard" style="margin:60px 16px">${PF.empty('📡', 'Cannot reach PayFlow', e.message)}<button class="btn block" onclick="PF.boot()">Try again</button></div></div>`; return; }
   PF._st = st;
+  const m = /^#\/enter\?t=([\w-]+)/.exec(location.hash);
+  if (m) { try { await PF.post('/api/auth/enter', { token: m[1] }); } catch (e) { PF.toast?.(e.message, { bad: true }); } history.replaceState(null, '', location.pathname); location.hash = ''; }
+  if (st.root) { await loadTypes(); return showSetup(); }
   if (st.needs_setup) { await loadTypes(); return showSetup(); }
   try { const me = await PF.get('/api/auth/me'); PF.state.me = me.user; await enter(me); }
   catch { showLogin(st); }
@@ -93,21 +96,22 @@ PF.acts.forgot = () => PF.sheet(`<div class="head"><h2>Forgot your password?</h2
   <div class="card"><b>If you are the owner</b><p class="muted sm" style="margin:4px 0 10px">On the computer where PayFlow is installed, open a terminal in the PayFlow folder and run:</p><code style="display:block;background:var(--soft);padding:12px;border-radius:12px;font-size:13px;word-break:break-all">python -m app.cli reset-owner YOUR-USERNAME NEW-PASSWORD</code><p class="muted sm" style="margin-top:10px">Your books are not touched.</p></div>`);
 
 /* ---------- set up ---------- */
-const W = { step: 1, business: '', type: '', other: '', name: '', username: '', password: '', cash: '', bank: '' };
+const W = { step: 1, slug: '', business: '', type: '', other: '', name: '', username: '', password: '', cash: '', bank: '' };
 function showSetup() {
   root().innerHTML = `<div class="auth2">${band('Know where your money goes', 'Simple books, cash warnings and clear reports for any kind of business.')}<div class="acard" id="wiz"></div></div>`;
   drawStep();
 }
-const grab = () => { for (const [k, id] of [['business', 'sb'], ['other', 'so'], ['name', 'sn'], ['username', 'su'], ['password', 'spw'], ['cash', 'sc'], ['bank', 'sbk']]) { const e = document.getElementById(id); if (e) W[k] = e.value; } };
+const grab = () => { for (const [k, id] of [['business', 'sb'], ['slug', 'ss'], ['other', 'so'], ['name', 'sn'], ['username', 'su'], ['password', 'spw'], ['cash', 'sc'], ['bank', 'sbk']]) { const e = document.getElementById(id); if (e) W[k] = e.value; } };
 const bar = n => `<div class="steps">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div><div class="stepno">Step ${n} of 3</div>`;
 function drawStep() {
   const s = W.step, t = typeOf(W.type), card = document.getElementById('wiz'); let h = '';
   if (s === 1) h = `${bar(1)}<h1>Tell us about your business</h1><p class="lead">We use this to prepare the right categories for you.</p>
     ${ifield('sb', 'Business name', 'building', { value: W.business, attrs: 'placeholder="e.g. Bakare Fresh Provisions" autocomplete="organization"' })}
     <div class="ifield"><label>What kind of business is it?</label><button type="button" class="picker" data-act="wiz-type">${t ? `<div class="bub">${t.icon}</div><div><b>${esc(t.label)}</b><small>${esc(t.group)}</small></div>` : '<div class="bub">🏷️</div><div><b>Choose your business type</b><small>Shops, food, services, farming and more</small></div>'}${PF.icon('chev')}</button></div>
+    ${PF._st?.root ? ifield('ss', 'Your web address', 'building', { value: W.slug, attrs: 'placeholder="e.g. bakare-fresh" autocapitalize="none" spellcheck="false"', hint: `Your team signs in at <b>${esc(W.slug || 'your-name')}.${esc(PF._st.base_domain)}</b>` }) : ''}
     ${W.type === 'other' ? ifield('so', 'What do you do?', 'building', { value: W.other, attrs: 'placeholder="e.g. Event decoration"' }) : ''}
     <div class="err" id="we" role="alert"></div><button class="btn block" data-act="wiz-next" style="padding:16px">Continue</button>
-    <div class="altauth"><span>Already have an account?</span><button class="btn ghost block" data-act="to-login">Sign in</button></div>`;
+    <div class="altauth"><span>Already have an account?</span><button class="btn ghost block" data-act="${PF._st?.root ? 'find-biz' : 'to-login'}">${PF._st?.root ? 'Find my business' : 'Sign in'}</button></div>`;
   if (s === 2) h = `${bar(2)}<h1>Now, about you</h1><p class="lead">You will be the owner. Only you can add staff and see settings.</p>
     ${ifield('sn', 'Your name', 'user', { value: W.name, attrs: 'placeholder="e.g. Ade Bakare" autocomplete="name"' })}
     ${ifield('su', 'Choose a username', 'user', { value: W.username, attrs: 'autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="e.g. ade"', hint: 'Letters and numbers only. You will use this to sign in.' })}
@@ -128,9 +132,10 @@ function drawStep() {
 const werr = m => { const e = document.getElementById('we'); if (e) e.textContent = m; };
 PF.acts['wiz-type'] = () => { grab(); PF.pickType(W.type, t => { W.type = t.key; drawStep(); }); };
 PF.acts['wiz-back'] = () => { grab(); W.step--; drawStep(); };
-PF.acts['wiz-next'] = () => {
+PF.acts['wiz-next'] = async () => {
   grab();
-  if (W.step === 1) { if (W.business.trim().length < 2) return werr('Enter your business name.'); if (!W.type) return werr('Choose the kind of business you run.'); if (W.type === 'other' && !W.other.trim()) return werr('Tell us briefly what your business does.'); }
+  if (W.step === 1) { if (W.business.trim().length < 2) return werr('Enter your business name.'); if (!W.type) return werr('Choose the kind of business you run.'); if (W.type === 'other' && !W.other.trim()) return werr('Tell us briefly what your business does.');
+    if (PF._st?.root) { W.slug = (W.slug || W.business).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30); try { const c = await PF.get('/api/tenants/check?slug=' + encodeURIComponent(W.slug)); if (!c.ok) return werr(c.reason || 'Choose another web address.'); } catch (e) { return werr(e.message); } } }
   if (W.step === 2) {
     if (W.name.trim().length < 2) return werr('Enter your name.');
     if (!/^[a-zA-Z0-9._-]{3,40}$/.test(W.username.trim())) return werr('Username: 3 or more letters or numbers, no spaces.');
@@ -141,7 +146,9 @@ PF.acts['wiz-next'] = () => {
 PF.acts['wiz-go'] = async () => {
   grab(); const b = document.getElementById('wgo'); b.disabled = true; b.textContent = 'Creating…';
   try {
-    await PF.post('/api/auth/setup', { business: W.business.trim(), owner_name: W.name.trim(), username: W.username.trim(), password: W.password, business_type: W.type, business_type_other: W.other, opening_cash_kobo: PF.kobo(W.cash || 0), opening_bank_kobo: PF.kobo(W.bank || 0) });
+    const body = { business: W.business.trim(), owner_name: W.name.trim(), username: W.username.trim(), password: W.password, business_type: W.type, business_type_other: W.other, opening_cash_kobo: PF.kobo(W.cash || 0), opening_bank_kobo: PF.kobo(W.bank || 0) };
+    if (PF._st?.root) { const r = await PF.post('/api/tenants', { ...body, slug: W.slug }); root().innerHTML = `<div class="splash"><div><div class="big">🎉</div><h1>${esc(W.business.trim())} is ready!</h1><p>Taking you to ${esc(r.url.replace('https://', ''))}…</p></div></div>`; ls.set('pf-user', W.username.trim()); W.password = ''; setTimeout(() => { location.href = r.enter; }, 1200); return; }
+    await PF.post('/api/auth/setup', body);
     const t = typeOf(W.type);
     root().innerHTML = `<div class="splash"><div><div class="big">${t ? t.icon : '🎉'}</div><h1>You are all set, ${esc(W.name.trim().split(' ')[0])}!</h1><p>Opening the books for ${esc(W.business.trim())}…</p></div></div>`;
     ls.set('pf-user', W.username.trim()); W.password = ''; location.hash = ''; setTimeout(PF.boot, 1500);
@@ -163,3 +170,9 @@ async function enter(me) {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });
 window.addEventListener('DOMContentLoaded', () => PF.boot());
 })();
+
+PF.acts['find-biz'] = () => PF.sheet(`<div class="head"><h2>Find my business</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+  <p class="muted sm">Type the web address you chose when you created it.</p>
+  <div class="ifield"><input class="inp" id="fb" placeholder="your-business" autocapitalize="none" spellcheck="false" style="width:100%"><div class="xs muted" style="margin-top:4px">.${PF.esc(PF._st?.base_domain || '')}</div></div>
+  <button class="btn block" data-act="find-go" style="margin-top:10px">Go to my business</button>`);
+PF.acts['find-go'] = () => { const v = (document.getElementById('fb').value || '').toLowerCase().trim().replace(/[^a-z0-9-]/g, ''); if (v.length < 3) return PF.toast('Enter your business address'); location.href = `${location.protocol}//${v}.${PF._st.base_domain}/`; };
