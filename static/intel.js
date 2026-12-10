@@ -78,3 +78,21 @@ PF.acts['inv-wa'] = () => {
   window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
 };
 })();
+
+/* ---------- two-step sign-in ---------- */
+(() => {
+const { esc } = PF;
+PF.acts.twofa = async () => {
+  const st = await PF.get('/api/auth/2fa');
+  if (st.enabled) return PF.sheet(`<div class="head"><h2>Two-step sign-in</h2><button class="x" data-act="close" aria-label="Close">×</button></div><span class="pill good">✓ On</span><p class="muted sm" style="margin:10px 0">Signing in needs your password and a code from your authenticator app. To turn it off, enter your password and a current code.</p>
+    <label class="field"><span>Password</span><input class="inp" id="tf-pw" type="password" autocomplete="current-password"></label><label class="field"><span>Current code</span><input class="inp" id="tf-code" inputmode="numeric" maxlength="6"></label><div class="err" id="tf-err"></div><button class="btn ghost block" data-act="twofa-off">Turn off</button>`);
+  const s = await PF.post('/api/auth/2fa/start');
+  PF.sheet(`<div class="head"><h2>Turn on two-step sign-in</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="muted sm" style="margin-bottom:10px">1. Open an authenticator app (Google Authenticator, Microsoft Authenticator, Authy). Add an account, choose “Enter a setup key”, and type this key:</p>
+    <div class="card"><code style="font-size:17px;letter-spacing:.08em;word-break:break-all">${esc(s.secret.match(/.{1,4}/g).join(' '))}</code></div>
+    <p class="muted sm" style="margin:10px 0">2. Type the 6-digit code the app shows to finish.</p>
+    <label class="field"><span>Code</span><input class="inp" id="tf-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><div class="err" id="tf-err"></div><button class="btn block" data-act="twofa-on">Turn on</button>`);
+};
+PF.acts['twofa-on'] = async () => { try { await PF.post('/api/auth/2fa/enable', { code: document.getElementById('tf-code').value }); PF.toast('Two-step sign-in is on'); PF.acts.twofa(); } catch (e) { document.getElementById('tf-err').textContent = e.message; } };
+PF.acts['twofa-off'] = async () => { try { await PF.post('/api/auth/2fa/disable', { password: document.getElementById('tf-pw').value, code: document.getElementById('tf-code').value }); PF.toast('Turned off'); PF.closeSheet(); } catch (e) { document.getElementById('tf-err').textContent = e.message; } };
+})();

@@ -30,7 +30,6 @@ def test_duplicate_detection_and_insight(owner):
     owner.post("/api/txns", json=b); owner.post("/api/txns", json=b)
     w = owner.get("/api/watch").json()["anomalies"]
     assert w and w[0]["type"] == "duplicate"
-    assert any(i["id"].startswith("dup-") for i in owner.get("/api/reports/insights").json())
 
 
 def test_scores_grade_reliability(owner):

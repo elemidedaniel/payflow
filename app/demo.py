@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from . import clock, ledger, security
 from .db import Base, SessionLocal, engine
-from .models import Account, Category, Party, Recurring, Setting, User
+from .models import Account, Category, Party, Product, Recurring, Setting, StockMove, User
 
 LOGINS = [("owner", "Pay-Flow-Boss-26", "Ade Bakare", "owner"), ("manager", "Shelf-Stock-Mgr-26", "Funmi Okoro", "manager"),
           ("cashier", "till2026", "Chidi Eze", "cashier"), ("accountant", "Audit-Books-26", "Ibrahim Sule", "accountant")]
@@ -161,13 +161,28 @@ def _repeating(db) -> None:
         db.add(Recurring(name=name, amount_kobo=amt, frequency="monthly", next_date=d, anchor_day=d.day, category_id=cat.get(cname), account_id=acct))
 
 
+def _products(db) -> None:
+    owner = db.scalar(select(User).where(User.role == "owner"))
+    for name, unit, cost, price, low, qty in [("Rice 50kg bag", "bag", 4_200_000, 5_000_000, 5, 14), ("Indomie carton", "carton", 780_000, 950_000, 8, 6),
+                                              ("Groundnut oil 5L", "can", 920_000, 1_150_000, 6, 22), ("Sugar 1kg", "pack", 180_000, 230_000, 20, 0)]:
+        p = Product(name=name, unit=unit, cost_kobo=cost, price_kobo=price, reorder_level=low)
+        db.add(p)
+        db.flush()
+        if qty:
+            db.add(StockMove(product_id=p.id, date=clock.today() - timedelta(days=20), kind="adjust", qty=qty, unit_cost_kobo=cost, note="Opening stock", created_by=owner.id))
+
+
 def ensure_demo() -> None:
-    Base.metadata.create_all(engine)
+    from . import migrate
+    migrate.upgrade()
     with SessionLocal() as db:
         if db.scalar(select(User)) is None:
             build(db)
         if db.scalar(select(Recurring)) is None and db.scalar(select(User)) is not None:
             _repeating(db)
+            db.commit()
+        if db.scalar(select(Product)) is None and db.scalar(select(User)) is not None:
+            _products(db)
             db.commit()
 
 

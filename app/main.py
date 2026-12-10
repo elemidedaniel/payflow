@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
+from . import migrate
 from .backup import daily_backup
 from .db import Base, engine
 from .errors import BusinessError
@@ -17,7 +18,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 
 def create_app() -> FastAPI:
     daily_backup()
-    Base.metadata.create_all(engine)
+    migrate.upgrade()
     app = FastAPI(title="PayFlow", docs_url=None, redoc_url=None)
 
     @app.exception_handler(BusinessError)
@@ -35,6 +36,16 @@ def create_app() -> FastAPI:
     @app.get("/healthz")
     def health():
         return {"ok": True}
+
+    @app.middleware("http")
+    async def secure_headers(request, call_next):
+        r = await call_next(request)
+        r.headers.setdefault("X-Content-Type-Options", "nosniff")
+        r.headers.setdefault("X-Frame-Options", "DENY")
+        r.headers.setdefault("Referrer-Policy", "same-origin")
+        r.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'")
+        r.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return r
 
     @app.middleware("http")
     async def no_stale_assets(request, call_next):

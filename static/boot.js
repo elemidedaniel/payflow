@@ -69,8 +69,12 @@ function showLogin(st) {
     ${st.demo ? `<div class="card" style="margin:20px 0 0;box-shadow:none;background:var(--soft)"><h3 style="margin-bottom:4px">Practice business</h3><p class="muted sm" style="margin-bottom:10px">Tap a role to try PayFlow with made-up data.</p><div class="chips">${DEMO.map(([u, p, l]) => `<button class="chip" data-act="demo-login" data-u="${u}" data-p="${p}">${l}</button>`).join('')}</div></div>` : ''}</div></div>`;
   const go = async () => {
     const b = document.getElementById('lgo'), u = document.getElementById('lu').value.trim(); b.disabled = true; b.textContent = 'Signing in…';
-    try { await PF.post('/api/auth/login', { username: u, password: document.getElementById('lp').value }); ls.set('pf-user', u); location.hash = ''; PF.boot(); }
-    catch (e) { document.getElementById('le').textContent = e.message; b.disabled = false; b.textContent = 'Sign in'; }
+    try { await PF.post('/api/auth/login', { username: u, password: document.getElementById('lp').value, code: document.getElementById('lc')?.value || '' }); ls.set('pf-user', u); location.hash = ''; PF.boot(); }
+    catch (e) {
+      if (e.code === 'totp_required' && !document.getElementById('lc')) { document.getElementById('lp').closest('.ifield').insertAdjacentHTML('afterend', ifield('lc', '6-digit code', 'lock', { attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="From your authenticator app"' })); document.getElementById('lc').focus(); document.getElementById('le').textContent = ''; }
+      else document.getElementById('le').textContent = e.message;
+      b.disabled = false; b.textContent = 'Sign in';
+    }
   };
   document.getElementById('lgo').onclick = go;
   root().querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));

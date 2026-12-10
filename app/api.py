@@ -11,12 +11,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import advisor, intelligence, analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
+from . import briefing, stock, totp, advisor, intelligence, analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
 from .db import get_db
 from .errors import BusinessError
-from .models import Account, Category, Idempotency, Invoice, Party, Setting, Txn, User
+from .models import Totp, Account, Category, Idempotency, Invoice, Party, Setting, Txn, User
 from .security import need, need_any
 
+import os as _os
+SECURE_COOKIES = _os.getenv("PAYFLOW_SECURE_COOKIES") == "1"
 router = APIRouter(prefix="/api")
 
 
@@ -50,8 +52,9 @@ class SetupIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=60)
+    password: str = Field(max_length=200)
+    code: str = Field("", max_length=12)
 
 
 @router.get("/business-types")
@@ -87,16 +90,72 @@ def setup(body: SetupIn, response: Response, db: Session = Depends(get_db)):
     db.add(Account(name="Bank account", kind="bank", opening_kobo=int(body.opening_bank_kobo)))
     db.flush()
     security.audit(db, u.id, "setup", body.business)
-    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", max_age=14 * 86400)
+    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", secure=SECURE_COOKIES, max_age=14 * 86400)
     return {"user": user_out(u)}
 
 
 @router.post("/auth/login")
 def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
     u = security.login(db, body.username, body.password)
+    t = db.get(Totp, u.id)
+    if t and t.enabled:
+        if not body.code.strip():
+            raise BusinessError("Enter the 6-digit code from your authenticator app.", "totp_required", 401)
+        st = totp.verify(t.secret, body.code, t.last_step)
+        if st is None:
+            security._fails.setdefault(body.username.strip().lower(), []).append(clock.utcnow())
+            raise BusinessError("That code is wrong or has expired. Try the next one.", "totp_wrong", 401)
+        t.last_step = st
     security.audit(db, u.id, "login")
-    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", max_age=14 * 86400)
+    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", secure=SECURE_COOKIES, max_age=14 * 86400)
     return {"user": user_out(u)}
+
+
+@router.get("/auth/2fa")
+def twofa_status(user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    t = db.get(Totp, user.id)
+    return {"enabled": bool(t and t.enabled)}
+
+
+class CodeIn(BaseModel):
+    code: str = Field("", max_length=12)
+    password: str = Field("", max_length=200)
+
+
+@router.post("/auth/2fa/start")
+def twofa_start(user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    t = db.get(Totp, user.id)
+    if t and t.enabled:
+        raise BusinessError("Two-step sign-in is already on.")
+    secret = totp.new_secret()
+    if t:
+        t.secret, t.last_step = secret, 0
+    else:
+        db.add(Totp(user_id=user.id, secret=secret, enabled=False))
+    return {"secret": secret, "uri": totp.uri(secret, user.username)}
+
+
+@router.post("/auth/2fa/enable")
+def twofa_enable(body: CodeIn, user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    t = db.get(Totp, user.id)
+    st = t and totp.verify(t.secret, body.code)
+    if not t or st is None:
+        raise BusinessError("That code did not match. Check the time on your phone and try the next code.")
+    t.enabled, t.last_step = True, st
+    security.audit(db, user.id, "2fa.on")
+    return {"enabled": True}
+
+
+@router.post("/auth/2fa/disable")
+def twofa_disable(body: CodeIn, user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    t = db.get(Totp, user.id)
+    if not t or not t.enabled:
+        return {"enabled": False}
+    if not security.verify_pw(body.password, user.pw_hash) or totp.verify(t.secret, body.code, t.last_step) is None:
+        raise BusinessError("Enter your password and a current code to turn this off.", "forbidden", 403)
+    db.delete(t)
+    security.audit(db, user.id, "2fa.off")
+    return {"enabled": False}
 
 
 @router.post("/auth/logout")
@@ -227,7 +286,7 @@ class PartyIn(BaseModel):
     kind: str
     phone: str = ""
     credit_limit_kobo: int = 0
-    note: str = ""
+    note: str = Field("", max_length=200)
 
 
 def _party_rows(db: Session):
@@ -303,7 +362,7 @@ class SettleIn(BaseModel):
     amount_kobo: int
     account_id: int
     date: dt.date | None = None
-    note: str = ""
+    note: str = Field("", max_length=200)
     invoice_id: int | None = None
 
 
@@ -321,7 +380,7 @@ class TxnIn(BaseModel):
     date: dt.date | None = None
     category_id: int | None = None
     party_id: int | None = None
-    note: str = ""
+    note: str = Field("", max_length=200)
     to_account_id: int | None = None
 
 
@@ -396,7 +455,7 @@ class InvoiceIn(BaseModel):
     issue_date: dt.date | None = None
     due_date: dt.date | None = None
     category_id: int | None = None
-    note: str = ""
+    note: str = Field("", max_length=200)
     force: bool = False
 
 
@@ -567,7 +626,7 @@ class ImportRow(BaseModel):
     amount_kobo: int
     category_id: int | None = None
     party_id: int | None = None
-    note: str = ""
+    note: str = Field("", max_length=200)
 
 
 class ImportCommitIn(BaseModel):
@@ -785,3 +844,111 @@ def vat(month: str | None = None, user: User = Depends(need("read")), db: Sessio
     return {**cfg, "month": f"{s.year}-{s.month:02d}", "label": f"{reports.MONTHS[s.month - 1]} {s.year}", "sales_kobo": inc, "output_vat_kobo": out if cfg["registered"] else 0,
             "due_date": due.isoformat(), "days_to_due": (due - clock.today()).days,
             "note": "An estimate of the VAT included in your sales. Subtract VAT you paid on purchases that have proper VAT invoices; your accountant or the tax office confirms the final figure. Returns are normally due by the 21st of the next month."}
+
+
+@router.get("/integrity")
+def integrity_check(user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    from . import integrity
+    p = integrity.check(db)
+    return {"ok": not p, "problems": p}
+
+
+# ---------------- edit an entry, briefing, staff, checklist ----------------
+class TxnEditIn(BaseModel):
+    amount_kobo: int
+    account_id: int
+    date: dt.date
+    category_id: int | None = None
+    party_id: int | None = None
+    note: str = Field("", max_length=200)
+
+
+@router.put("/txns/{tid}")
+def edit_txn(tid: int, body: TxnEditIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    ledger.edit_txn(db, user, tid, amount_kobo=body.amount_kobo, account_id=body.account_id, date_=body.date, category_id=body.category_id, party_id=body.party_id, note=body.note)
+    return {"ok": True}
+
+
+@router.get("/digest")
+def digest(user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return briefing.digest(db)
+
+
+@router.get("/reports/staff")
+def staff_day(day: dt.date | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+    return briefing.staff_day(db, day or clock.today())
+
+
+@router.get("/onboarding")
+def onboarding(user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    return briefing.onboarding(db)
+
+
+# ---------------- products and stock ----------------
+class ProductIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    unit: str = Field("pcs", max_length=16)
+    cost_kobo: int = Field(0, ge=0)
+    price_kobo: int = Field(0, ge=0)
+    reorder_level: int = Field(0, ge=0)
+    opening_qty: int = Field(0, ge=0)
+
+
+@router.get("/products")
+def products(user: User = Depends(need_any("read", "till")), db: Session = Depends(get_db)):
+    d = stock.listing(db)
+    if "read" not in security.CAPS[user.role]:     # the till sees what it can sell, not the costs and profit
+        d = {"items": [{k: i[k] for k in ("id", "name", "unit", "price_kobo", "qty", "status")} for i in d["items"]], "summary": {}}
+    return d
+
+
+@router.post("/products")
+def product_add(body: ProductIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    return {"id": stock.save(db, user, None, name=body.name, unit=body.unit, cost_kobo=body.cost_kobo, price_kobo=body.price_kobo, reorder_level=body.reorder_level, opening_qty=body.opening_qty).id}
+
+
+@router.put("/products/{pid}")
+def product_edit(pid: int, body: ProductIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    stock.save(db, user, pid, name=body.name, unit=body.unit, cost_kobo=body.cost_kobo, price_kobo=body.price_kobo, reorder_level=body.reorder_level)
+    return {"ok": True}
+
+
+@router.delete("/products/{pid}")
+def product_remove(pid: int, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    stock.retire(db, user, pid)
+    return {"ok": True}
+
+
+class SellIn(BaseModel):
+    qty: int
+    account_id: int
+    party_id: int | None = None
+    price_kobo: int | None = Field(None, ge=1)
+
+
+@router.post("/products/{pid}/sell")
+def product_sell(pid: int, body: SellIn, user: User = Depends(need_any("write", "till")), db: Session = Depends(get_db)):
+    if "write" not in security.CAPS[user.role] and body.price_kobo is not None:
+        raise BusinessError("Cashiers sell at the listed price.", "forbidden", 403)
+    return stock.sell(db, user, pid, body.qty, account_id=body.account_id, party_id=body.party_id, price_kobo=body.price_kobo)
+
+
+class RestockIn(BaseModel):
+    qty: int
+    unit_cost_kobo: int | None = Field(None, ge=0)
+    account_id: int | None = None
+
+
+@router.post("/products/{pid}/restock")
+def product_restock(pid: int, body: RestockIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    return stock.restock(db, user, pid, body.qty, unit_cost_kobo=body.unit_cost_kobo, account_id=body.account_id)
+
+
+class AdjustIn(BaseModel):
+    delta: int
+    note: str = Field("", max_length=120)
+
+
+@router.post("/products/{pid}/adjust")
+def product_adjust(pid: int, body: AdjustIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    return stock.adjust(db, user, pid, body.delta, body.note)

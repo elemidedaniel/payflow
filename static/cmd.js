@@ -11,6 +11,9 @@ const items = async () => {
   if (PF.can('read')) {
     if (PF.can('users')) L.push({ g: 'Do', label: 'VAT estimate', run: () => PF.acts.vat() });
   if (PF.can('users')) L.push({ g: 'Do', label: 'Activity log', run: () => PF.acts.audit() });
+  L.push({ g: 'Go', label: 'Stock and products', run: () => { location.hash = '#/products'; } });
+  L.push({ g: 'Go', label: 'Morning brief', run: () => PF.acts.brief() });
+  L.push({ g: 'Go', label: 'Who sold what today', run: () => PF.acts.staff() });
   L.push({ g: 'Go', label: 'What if…? Test my cash', run: () => { location.hash = '#/whatif'; } });
   L.push({ g: 'Go', label: 'Ask PayFlow a question', run: () => { location.hash = '#/ask'; } });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });

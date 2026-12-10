@@ -25,6 +25,7 @@ CAPS = {
     "cashier": {"till"},
 }
 _fails: dict[str, list] = {}
+_DUMMY = None
 
 
 def hash_pw(pw: str) -> str:
@@ -83,6 +84,8 @@ def login(db: Session, username: str, password: str) -> User:
     if len(recent) >= 5:
         raise BusinessError("Too many wrong attempts. Wait 15 minutes and try again.", "locked", 429)
     user = db.scalar(select(User).where(User.username == key, User.active.is_(True)))
+    if not user:
+        verify_pw(password, _DUMMY)          # same time whether or not the name exists
     if not user or not verify_pw(password, user.pw_hash):
         recent.append(now)
         _fails[key] = recent
@@ -120,3 +123,6 @@ def need_any(*caps: str):
             raise BusinessError("You do not have permission to do that.", "forbidden", 403)
         return user
     return dep
+
+
+_DUMMY = hash_pw("not-a-real-password")

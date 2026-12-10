@@ -289,3 +289,23 @@ def close_day(db: Session, user, *, account_id: int, counted_kobo: int, d: date 
     db.add(row)
     audit(db, user.id, "day.close", f"{d} expected {exp} counted {counted_kobo}")
     return {"expected_kobo": exp, "counted_kobo": int(counted_kobo), "difference_kobo": int(counted_kobo) - exp}
+
+
+def edit_txn(db: Session, user, txn_id: int, *, amount_kobo: int, account_id: int, date_: date, category_id: int | None, party_id: int | None, note: str) -> Txn:
+    t = db.get(Txn, txn_id)
+    if not t or t.voided_at:
+        raise BusinessError("That entry was not found.", status=404)
+    if t.kind == "transfer":
+        raise BusinessError("Transfers cannot be edited. Delete it and move the money again.")
+    if t.invoice_id:
+        raise BusinessError("This is a payment against an invoice. Delete it and record the payment again so the balance stays right.")
+    amount = kobo(amount_kobo)
+    _check_account(db, account_id)
+    _check_category(db, category_id, t.kind)
+    if party_id and not db.get(Party, party_id):
+        raise BusinessError("That customer or supplier does not exist.")
+    before = f"{t.amount_kobo}@{t.date} acct{t.account_id} cat{t.category_id}"
+    t.amount_kobo, t.account_id, t.date = amount, account_id, _check_date(date_)
+    t.category_id, t.party_id, t.note = category_id, party_id, (note or "").strip()[:200]
+    audit(db, user.id, "txn.edit", f"#{t.id} was {before}; now {amount}@{t.date} acct{account_id} cat{category_id}")
+    return t

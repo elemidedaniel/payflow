@@ -81,7 +81,7 @@ def cash_series(db: Session, weeks: int = 12) -> list[dict]:
     """Total money across accounts at the end of each of the last weeks, for the sparkline."""
     today = clock.today()
     total_open = sum(a.opening_kobo for a in db.scalars(select(Account)))
-    txns = list(db.scalars(select(Txn).where(Txn.voided_at.is_(None), Txn.kind.in_(("in", "out")))))
+    txns = list(db.execute(select(Txn.date, Txn.kind, func.sum(Txn.amount_kobo).label("amount_kobo")).where(Txn.voided_at.is_(None), Txn.kind.in_(("in", "out"))).group_by(Txn.date, Txn.kind)))
     pts = []
     for w in range(weeks - 1, -1, -1):
         end = today - timedelta(days=7 * w)

@@ -72,7 +72,7 @@ PF.routes.home = async () => {
   };
   const bell = ins.filter(f => f.level !== 'info').length, now = new Date();
   const today = now.toLocaleDateString('en-NG', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase().replace(/,/g, '');
-  const qk = PF.can('write') ? `<div class="qk"><button class="btn sm" data-act="add" data-type="sold">＋ Sale</button><button class="btn sm sec" data-act="add" data-type="spent">Cost</button><button class="btn sm sec" data-act="add" data-type="owed_me">On credit</button></div>` : '';
+  const qk = PF.can('write') ? `<div class="qk"><button class="btn sm" data-act="add" data-type="sold">＋ Sale</button><button class="btn sm sec" data-act="add" data-type="spent">Cost</button><button class="btn sm sec" data-act="add" data-type="owed_me">On credit</button><button class="btn sm sec" data-act="goto" data-to="#/products">📦 Stock</button><button class="btn sm sec" data-act="brief">☀ Brief</button></div>` : `<div class="qk"><button class="btn sm sec" data-act="brief">☀ Brief</button></div>`;
   return `<header class="topbar"><div><div class="lbl">${today} · LAGOS</div><h1 class="greet">${greet()}, ${esc(first(me.name))}.</h1></div>
     <div class="top-r"><button class="chipbtn" data-act="cmd" aria-label="Search and commands"><span class="srch">${PF.icon('search')}</span><span class="hide-m">Search</span><kbd class="mono hide-m">⌘K</kbd></button>
     <button class="iconbtn" data-act="goto" data-to="#/reports?tab=insights" aria-label="Insights, ${bell} needing attention">${PF.icon('bell')}${bell ? `<span class="badge mono">${bell}</span>` : ''}</button>
@@ -276,7 +276,7 @@ PF.acts.settings = async () => {
     ${PF.can('read') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="recurring">🔁 Repeating costs</button>` : ''}
     ${PF.can('write') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="import">🏦 Import a bank statement</button>` : ''}
     ${PF.can('users') ? `<a class="btn ghost block" style="margin-bottom:10px" href="/api/backup" download>💾 Back up my data</a>` : ''}
-    ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="vat">🧮 VAT estimate</button><button class="btn ghost block" style="margin-bottom:10px" data-act="audit">📜 Activity log</button>` : ''}
+    ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="vat">🧮 VAT estimate</button><button class="btn ghost block" style="margin-bottom:10px" data-act="audit">📜 Activity log</button><button class="btn ghost block" style="margin-bottom:10px" data-act="twofa">🔐 Two-step sign-in</button>` : ''}
     ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="team">👥 Team and access</button>` : ''}
     <button class="btn line block" data-act="logout">Sign out</button><p class="fine">PayFlow · your books stay on your own computer</p>`);
 };

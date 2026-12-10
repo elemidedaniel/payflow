@@ -5,7 +5,7 @@ import statistics
 from collections import defaultdict
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import clock, ledger, reports
@@ -14,8 +14,9 @@ from .models import Account, Category, Party, Txn
 PERIODS = ("d", "w", "m", "y")
 
 
-def _cash_txns(db: Session) -> list[Txn]:
-    return list(db.scalars(select(Txn).where(Txn.voided_at.is_(None), Txn.kind.in_(("in", "out"))).order_by(Txn.date)))
+def _cash_txns(db: Session):
+    """Daily totals per direction. Same figures as reading every entry, but a few hundred rows instead of tens of thousands."""
+    return list(db.execute(select(Txn.date, Txn.kind, func.sum(Txn.amount_kobo).label("amount_kobo")).where(Txn.voided_at.is_(None), Txn.kind.in_(("in", "out"))).group_by(Txn.date, Txn.kind)))
 
 
 def _first_date(db: Session) -> date | None:

@@ -99,7 +99,7 @@ class Txn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
     voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    __table_args__ = (Index("ix_txn_date", "date"), Index("ix_txn_invoice", "invoice_id"), Index("ix_txn_party", "party_id"))
+    __table_args__ = (Index("ix_txn_date", "date"), Index("ix_txn_invoice", "invoice_id"), Index("ix_txn_party", "party_id"), Index("ix_txn_account_date", "account_id", "date"), Index("ix_txn_voided", "voided_at"))
 
 
 class DayClose(Base):
@@ -159,3 +159,40 @@ class Idempotency(Base):
     txn_id: Mapped[int] = mapped_column(Integer)
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+
+
+class Totp(Base):
+    """Two-step sign-in secret for a user. Only counts once `enabled` is true."""
+    __tablename__ = "totp"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    secret: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_step: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Product(Base):
+    """Something the business sells. Quantity on hand is always worked out from StockMove rows, never stored, so it cannot drift."""
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    unit: Mapped[str] = mapped_column(String(16), default="pcs")
+    cost_kobo: Mapped[int] = mapped_column(Integer, default=0)
+    price_kobo: Mapped[int] = mapped_column(Integer, default=0)
+    reorder_level: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+
+
+class StockMove(Base):
+    __tablename__ = "stock_moves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(10))            # sale, restock, adjust
+    qty: Mapped[int] = mapped_column(Integer)                # signed: sales are negative
+    unit_price_kobo: Mapped[int] = mapped_column(Integer, default=0)   # price charged (sales)
+    unit_cost_kobo: Mapped[int] = mapped_column(Integer, default=0)    # cost at the time
+    txn_id: Mapped[int | None] = mapped_column(ForeignKey("txns.id"), nullable=True)
+    note: Mapped[str] = mapped_column(String(120), default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    __table_args__ = (Index("ix_move_product", "product_id", "date"),)

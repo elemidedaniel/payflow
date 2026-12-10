@@ -31,9 +31,21 @@ def findings(db: Session) -> list[dict]:
         top = max(late, key=late.get)
         out.append({"id": "late-customers", "level": "warn", "icon": "⏰", "title": f"{recv['overdue_parties']} customer{'s' if recv['overdue_parties'] != 1 else ''} paid late: {n(recv['overdue'])}",
                     "body": f"{parties[top]} owes the most ({n(late[top])}). A friendly reminder now works better than one next month.", "action": {"label": "See who owes you", "route": "#/people?tab=customers&owing=1"}})
-    from . import intelligence
-    for a in intelligence.anomalies(db)[:3]:
+    from . import intelligence, integrity
+    bad = integrity.check(db)
+    if bad:
+        out.append({"id": "integrity", "level": "critical", "icon": "🛟", "title": "Your books failed a safety check", "body": bad[0]["detail"] + " Take a backup now (Settings) and contact support before entering more.", "action": {"label": "Open settings", "route": "#/home"}})
+    for a in [x for x in intelligence.anomalies(db) if x["type"] != "duplicate"][:3]:
         out.append({"id": a["id"], "level": a["level"], "icon": "🔎", "title": a["title"], "body": a["body"], "action": {"label": "Check entries", "route": "#/money"}})
+    try:
+        from . import stock
+        sl = stock.listing(db)["items"]
+        low = [i for i in sl if i["status"] == "low" or (i["status"] == "out" and (i["reorder_level"] or i["sold_30d"]))]
+        if low:
+            names = ", ".join(i["name"] for i in low[:3]) + (f" and {len(low) - 3} more" if len(low) > 3 else "")
+            out.append({"id": "low-stock", "level": "warn", "icon": "📦", "title": f"{len(low)} product{'s' if len(low) != 1 else ''} running low or out", "body": f"{names}. Restock before you lose sales.", "action": {"label": "See stock", "route": "#/products"}})
+    except Exception:
+        pass
     # 2. concentration
     if recv["total"] > 0:
         big = max(recv["by_party"], key=recv["by_party"].get)

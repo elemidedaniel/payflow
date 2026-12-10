@@ -68,3 +68,10 @@ Money > Bank check (or Ctrl/Cmd+K): add a bank statement CSV and see what matche
 - **VAT estimate** (Settings) and **Activity log** (Settings, owner only).
 
 Not built yet (need outside accounts or servers): hosted multi-business, live bank feeds, online payments (Paystack/Flutterwave), two-step sign-in, translations.
+
+## v11: hardening and everyday tools
+- **Security**: role matrix tests for every role, bad-input and injection tests, security headers (no framing, no sniffing), same-time login for unknown users, `PAYFLOW_SECURE_COOKIES=1` for HTTPS, notes length-capped. **Two-step sign-in** (authenticator app, Settings > Two-step sign-in) for any account. **Integrity check** runs inside Insights and at `/api/integrity` (owner): balances recomputed in plain SQL, transfers, overpaid invoices.
+- **Migrations (Alembic)**: `migrations/` with numbered steps; PayFlow upgrades the database on start and takes a daily backup first. Existing v1–v10 databases upgrade in place. New: speed indexes.
+- **Speed**: home 1.3s to 0.3s and cash flow 1.2s to 0.1s with 50,000 entries.
+- **Edit an entry** (tap an entry > Edit; old values are logged), **receipts** for cash sales (print or share), **Morning brief** and **Who sold what** (per person, with cash counted at close), **Get set up** checklist on Home (owner).
+- **Stock** (Home > Stock): products with cost and price, sell and restock, count/adjust, low-stock warnings, profit per item. Undoing a sale puts the stock back. The till never sees costs or profit.
