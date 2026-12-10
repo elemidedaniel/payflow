@@ -75,3 +75,16 @@ Not built yet (need outside accounts or servers): hosted multi-business, live ba
 - **Speed**: home 1.3s to 0.3s and cash flow 1.2s to 0.1s with 50,000 entries.
 - **Edit an entry** (tap an entry > Edit; old values are logged), **receipts** for cash sales (print or share), **Morning brief** and **Who sold what** (per person, with cash counted at close), **Get set up** checklist on Home (owner).
 - **Stock** (Home > Stock): products with cost and price, sell and restock, count/adjust, low-stock warnings, profit per item. Undoing a sale puts the stock back. The till never sees costs or profit.
+
+## v12: Your assistant
+- **Your assistant** (Home > 🤖 Assistant, or Ctrl/Cmd+K): agents look at your books and put suggestions in an inbox. Nothing is sent or changed until you approve it.
+- **Collections agent**: late customers (not reminded in the last 3 days) get a ready message in the right tone. Approve opens WhatsApp and logs the reminder; Skip drops it. Suggestions expire after 7 days.
+- **Morning brief agent**: one short note per day from your own numbers.
+- **Optional free AI wording (Groq)**: owner pastes a key in Your assistant > Settings. The AI may only reword; if its text drops or changes the name, amount or days, it is discarded and the standard wording is used. A daily cap (120 calls) protects the free allowance, and any Groq error falls back silently.
+- Runs when someone opens the assistant each day, or on "Check now". No background scheduler is needed yet.
+- The Groq key is stored in the settings table, so treat database backups as secret.
+- Groundwork for multi-business hosting (tenancy, Postgres) is included but off by default. Docker/HTTPS guide and signup screens are not finished yet.
+
+## v13: Bookkeeper agent and "Say it"
+- **Bookkeeper agent**: finds entries with no category, matches them from your past habits and keyword rules, and uses AI (if a Groq key is set) only for the rest. One suggestion lists every entry with its proposed category; untick any you disagree with, then apply. AI answers are checked: unknown ids, or an income category on money out, are discarded. Entries changed since the suggestion are left alone.
+- **Say it** (Home, Assistant, or Ctrl/Cmd+K): type "Sold 3 bags of rice to Ade, 150k". PayFlow reads amount, in/out, customer, day (today or "yesterday"), and category, shows a draft, and saves only when you tap Save. Amounts come only from your own words ("3 bags" is not money; "150k", "N45,000", "₦1.5m" are). If two amounts appear it asks which. AI, if available, may only decide in-or-out. Sales on credit are pointed to "On credit".

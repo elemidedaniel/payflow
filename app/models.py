@@ -196,3 +196,21 @@ class StockMove(Base):
     note: Mapped[str] = mapped_column(String(120), default="")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     __table_args__ = (Index("ix_move_product", "product_id", "date"),)
+
+
+class Proposal(Base):
+    """Something the assistant suggests doing. Nothing happens until a person approves it."""
+    __tablename__ = "proposals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    agent: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(20))  # chase | brief
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[str] = mapped_column(Text, default="{}")  # JSON: facts the code worked out
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | done | skipped
+    ai: Mapped[bool] = mapped_column(Boolean, default=False)  # wording polished by AI
+    dedupe: Mapped[str] = mapped_column(String(60), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    __table_args__ = (Index("ix_prop_status", "status", "id"),)

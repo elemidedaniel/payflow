@@ -30,31 +30,43 @@ def main(argv: list[str]) -> int:
     from . import backup
     if argv and argv[0] in ("backup", "restore", "reset"):
         try:
-            cur = backup.db_path()
+            pg = backup.is_postgres()
+            cur = None if pg else backup.db_path()
+            where = "the Postgres database" if pg else str(cur)
             if argv[0] == "backup":
-                out = backup.make(Path(argv[1]).expanduser() / backup.default_name() if len(argv) > 1 else backup.default_dir() / backup.default_name())
-                print(f"Backed up to {out}")
+                folder = Path(argv[1]).expanduser() if len(argv) > 1 else backup.default_dir()
+                print(f"Backed up to {backup.make(folder / backup.default_name())}")
                 return 0
             if argv[0] == "reset":
-                if "demo" in cur.name:
+                if cur and "demo" in cur.name:
                     print("This is the practice business. Refusing to reset it. Delete data/demo.db yourself if you really want to.")
                     return 1
-                out = backup.make(backup.default_dir() / backup.default_name())
-                print(f"Safety copy saved to {out}")
-                if input(f"This clears ALL books in {cur}. Type CLEAR to continue: ").strip() != "CLEAR":
+                print(f"Safety copy saved to {backup.make(backup.default_dir() / backup.default_name())}")
+                if input(f"This clears ALL books in {where}. Type CLEAR to continue: ").strip() != "CLEAR":
                     print("Cancelled. Nothing was changed.")
                     return 1
-                _clear(cur)
+                if pg:
+                    from sqlalchemy import text
+
+                    from .db import Base, engine
+                    Base.metadata.drop_all(engine)
+                    with engine.begin() as c:
+                        c.execute(text("drop table if exists alembic_version"))
+                else:
+                    _clear(cur)
                 print("Cleared. Start PayFlow again to set up a fresh business.")
                 return 0
             if len(argv) != 2 or not Path(argv[1]).expanduser().is_file():
-                print("Give the path of a backup file: python -m app.cli restore ~/PayFlow-backups/payflow-....db")
+                print("Give the path of a backup file: python -m app.cli restore ~/PayFlow-backups/payflow-....")
                 return 2
-            if cur.exists():
-                print(f"Current books saved first to {backup.make(backup.default_dir() / backup.default_name())}")
-            _clear(cur)
-            import shutil
-            shutil.copy2(Path(argv[1]).expanduser(), cur)
+            src = Path(argv[1]).expanduser()
+            print(f"Current books saved first to {backup.make(backup.default_dir() / backup.default_name())}") if (pg or cur.exists()) else None
+            if pg:
+                backup.restore_postgres(src)
+            else:
+                _clear(cur)
+                import shutil
+                shutil.copy2(src, cur)
             print("Restored. Start PayFlow again.")
             return 0
         except (RuntimeError, FileNotFoundError) as e:

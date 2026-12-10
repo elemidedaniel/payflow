@@ -38,6 +38,15 @@ def create_app() -> FastAPI:
         return {"ok": True}
 
     @app.middleware("http")
+    async def find_business(request, call_next):
+        from . import tenancy
+        try:
+            request.state.tenant, request.state.root = tenancy.resolve(request)
+        except BusinessError as e:
+            return JSONResponse({"detail": e.message, "code": e.code}, status_code=e.status)
+        return await call_next(request)
+
+    @app.middleware("http")
     async def secure_headers(request, call_next):
         r = await call_next(request)
         r.headers.setdefault("X-Content-Type-Options", "nosniff")

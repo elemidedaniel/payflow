@@ -7,10 +7,14 @@ from app import backup
 
 def test_backup_is_owner_only_and_a_real_database(owner, client):
     r = owner.get("/api/backup")
-    assert r.status_code == 200 and r.content[:15] == b"SQLite format 3"
-    with tempfile.NamedTemporaryFile(suffix=".db") as f:
-        f.write(r.content); f.flush()
-        assert sqlite3.connect(f.name).execute("select count(*) from users").fetchone()[0] >= 1
+    assert r.status_code == 200
+    if backup.is_postgres():
+        assert r.content[:5] == b"PGDMP"
+    else:
+        assert r.content[:15] == b"SQLite format 3"
+        with tempfile.NamedTemporaryFile(suffix=".db") as f:
+            f.write(r.content); f.flush()
+            assert sqlite3.connect(f.name).execute("select count(*) from users").fetchone()[0] >= 1
     assert owner.post("/api/users", json={"name": "Chi", "username": "chi", "password": "till2026", "role": "cashier"}).status_code == 200
     from fastapi.testclient import TestClient
 
@@ -22,6 +26,10 @@ def test_backup_is_owner_only_and_a_real_database(owner, client):
         assert anon.get("/api/backup").status_code == 403
 
 
+import pytest
+
+
+@pytest.mark.skipif(backup.is_postgres(), reason="SQLite file behaviour")
 def test_cli_backup_and_reset_refuse_demo(tmp_path, monkeypatch):
     from app import cli
     src = tmp_path / "demo.db"

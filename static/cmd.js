@@ -16,6 +16,8 @@ const items = async () => {
   L.push({ g: 'Go', label: 'Who sold what today', run: () => PF.acts.staff() });
   L.push({ g: 'Go', label: 'What if…? Test my cash', run: () => { location.hash = '#/whatif'; } });
   L.push({ g: 'Go', label: 'Ask PayFlow a question', run: () => { location.hash = '#/ask'; } });
+  if (PF.can('write')) L.push({ g: 'Add', label: 'Say it (type a sentence to record an entry)', run: () => PF.acts.say() });
+  L.push({ g: 'Go', label: 'Your assistant', run: () => { location.hash = '#/assistant'; } });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });
   L.push({ g: 'Do', label: 'Month-end pack for my accountant', run: () => PF.acts.pack() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Check my books against the bank', run: () => PF.acts.reconcile() });

@@ -78,12 +78,13 @@ def end_session(db: Session, token: str) -> None:
 
 
 def login(db: Session, username: str, password: str) -> User:
-    key = username.strip().lower()
+    name = username.strip().lower()
+    key = f"{db.info.get('tenant', '')}:{name}"
     now = clock.utcnow()
     recent = [t for t in _fails.get(key, []) if now - t < timedelta(minutes=15)]
     if len(recent) >= 5:
         raise BusinessError("Too many wrong attempts. Wait 15 minutes and try again.", "locked", 429)
-    user = db.scalar(select(User).where(User.username == key, User.active.is_(True)))
+    user = db.scalar(select(User).where(User.username == name, User.active.is_(True)))
     if not user:
         verify_pw(password, _DUMMY)          # same time whether or not the name exists
     if not user or not verify_pw(password, user.pw_hash):

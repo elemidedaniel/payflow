@@ -7,7 +7,8 @@ target_metadata = Base.metadata
 
 
 def run_migrations_online():
-    with engine.begin() as conn:
+    eng = context.config.attributes.get("engine") or engine
+    with eng.begin() as conn:
         context.configure(connection=conn, target_metadata=target_metadata, render_as_batch=True)
         with context.begin_transaction():
             context.run_migrations()

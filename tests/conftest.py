@@ -3,7 +3,8 @@ import tempfile
 
 _tmp = tempfile.mkdtemp()
 os.environ["PAYFLOW_DATA"] = _tmp
-os.environ["PAYFLOW_DB_URL"] = f"sqlite:///{_tmp}/test.db"
+# Run the suite on Postgres with:  PAYFLOW_TEST_DB_URL=postgresql://user@host/db  pytest
+os.environ["PAYFLOW_DB_URL"] = os.environ.get("PAYFLOW_TEST_DB_URL") or f"sqlite:///{_tmp}/test.db"
 
 import pytest
 from fastapi.testclient import TestClient

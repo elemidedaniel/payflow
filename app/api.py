@@ -15,7 +15,7 @@ from . import briefing, stock, totp, advisor, intelligence, analytics, collectio
 from .db import get_db
 from .errors import BusinessError
 from .models import Totp, Account, Category, Idempotency, Invoice, Party, Setting, Txn, User
-from .security import need, need_any
+from .security import audit, need, need_any
 
 import os as _os
 SECURE_COOKIES = _os.getenv("PAYFLOW_SECURE_COOKIES") == "1"
@@ -63,14 +63,26 @@ def business_types():
 
 
 @router.get("/auth/status")
-def status(db: Session = Depends(get_db)):
+def status(request: Request, db: Session = Depends(get_db)):
     import os
-    return {"needs_setup": (db.scalar(select(func.count(User.id))) or 0) == 0, "business": setting(db, "business"), "demo": os.getenv("PAYFLOW_DEMO") == "1",
+
+    from . import tenancy
+    if getattr(request.state, "root", False):
+        return {"root": True, "multi": True, "base_domain": tenancy.base_domain(), "needs_setup": False, "business": "", "demo": False, "type_icon": "🏪"}
+    return {"multi": tenancy.multi(), "base_domain": tenancy.base_domain(), "needs_setup": (db.scalar(select(func.count(User.id))) or 0) == 0, "business": setting(db, "business"), "demo": os.getenv("PAYFLOW_DEMO") == "1",
             "type_icon": (btypes.get(setting(db, "business_type", "other")) or btypes.BY_KEY["other"])["icon"]}
 
 
 @router.post("/auth/setup")
-def setup(body: SetupIn, response: Response, db: Session = Depends(get_db)):
+def setup(body: SetupIn, response: Response, request: Request, db: Session = Depends(get_db)):
+    if getattr(request.state, "root", False):
+        raise BusinessError("Choose your business address first.", "root", 400)
+    u = _setup_business(db, body)
+    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", secure=SECURE_COOKIES, max_age=14 * 86400)
+    return {"user": user_out(u)}
+
+
+def _setup_business(db: Session, body: "SetupIn") -> User:
     if (db.scalar(select(func.count(User.id))) or 0) > 0:
         raise BusinessError("PayFlow is already set up.", "setup", 409)
     uname = body.username.strip().lower()
@@ -90,8 +102,7 @@ def setup(body: SetupIn, response: Response, db: Session = Depends(get_db)):
     db.add(Account(name="Bank account", kind="bank", opening_kobo=int(body.opening_bank_kobo)))
     db.flush()
     security.audit(db, u.id, "setup", body.business)
-    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", secure=SECURE_COOKIES, max_age=14 * 86400)
-    return {"user": user_out(u)}
+    return u
 
 
 @router.post("/auth/login")
@@ -103,7 +114,7 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
             raise BusinessError("Enter the 6-digit code from your authenticator app.", "totp_required", 401)
         st = totp.verify(t.secret, body.code, t.last_step)
         if st is None:
-            security._fails.setdefault(body.username.strip().lower(), []).append(clock.utcnow())
+            security._fails.setdefault(f"{db.info.get('tenant', '')}:{body.username.strip().lower()}", []).append(clock.utcnow())
             raise BusinessError("That code is wrong or has expired. Try the next one.", "totp_wrong", 401)
         t.last_step = st
     security.audit(db, u.id, "login")
@@ -799,7 +810,7 @@ def scores(kind: str = "customer", user: User = Depends(need("read")), db: Sessi
 
 
 # ---------------- activity log (owner only) ----------------
-AUDIT_WORDS = {"login": "Signed in", "setup": "Set up the business", "txn.sort": "Sorted an entry", "import": "Imported a statement", "backup.download": "Downloaded a backup",
+AUDIT_WORDS = {"assistant.sort": "Approved sorting of entries", "assistant.chase": "Approved a payment reminder", "assistant.settings": "Changed assistant settings", "login": "Signed in", "setup": "Set up the business", "txn.sort": "Sorted an entry", "import": "Imported a statement", "backup.download": "Downloaded a backup",
                "password.change": "Changed a password", "password.reset": "Reset a password", "party.add": "Added a person", "party.edit": "Edited a person",
                "account.add": "Added an account", "account.edit": "Edited an account", "category.add": "Added a category", "business.edit": "Edited business details"}
 
@@ -952,3 +963,147 @@ class AdjustIn(BaseModel):
 @router.post("/products/{pid}/adjust")
 def product_adjust(pid: int, body: AdjustIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
     return stock.adjust(db, user, pid, body.delta, body.note)
+
+
+# ---------------- many businesses on one site ----------------
+import hashlib as _hl
+import secrets as _sec
+from datetime import timedelta as _td
+
+_signups: dict[str, list] = {}
+
+
+class TenantIn(SetupIn):
+    slug: str = Field(max_length=40)
+
+
+def _root_only(request: Request):
+    from . import tenancy
+    if not tenancy.multi() or not getattr(request.state, "root", False):
+        raise BusinessError("This is only available on the main PayFlow address.", "not_root", 404)
+
+
+@router.get("/tenants/check")
+def tenant_check(slug: str, request: Request):
+    from . import tenancy
+    _root_only(request)
+    try:
+        s = tenancy.check_slug(slug)
+    except BusinessError as e:
+        return {"ok": False, "reason": e.message}
+    taken = tenancy.exists(s)
+    return {"ok": not taken, "slug": s, "reason": "That address is taken." if taken else "", "url": f"https://{s}.{tenancy.base_domain()}"}
+
+
+@router.post("/tenants")
+def tenant_create(body: TenantIn, request: Request):
+    from . import tenancy
+    _root_only(request)
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+    now = clock.utcnow()
+    recent = [t for t in _signups.get(ip, []) if now - t < _td(hours=1)]
+    if len(recent) >= 5:
+        raise BusinessError("Too many new businesses from this connection. Please try again later.", "slow_down", 429)
+    slug = tenancy.check_slug(body.slug)
+    tenancy.create(slug)
+    try:
+        with tenancy.session_factory(slug)() as tdb:
+            owner = _setup_business(tdb, body)
+            token = _sec.token_urlsafe(24)
+            put_setting(tdb, "enter_token", _hl.sha256(token.encode()).hexdigest() + "|" + (now + _td(minutes=15)).isoformat())
+            tdb.commit()
+            name = owner.name
+    except Exception:
+        tenancy.destroy(slug)
+        raise
+    _signups[ip] = recent + [now]
+    base = tenancy.base_domain()
+    return {"slug": slug, "url": f"https://{slug}.{base}", "enter": f"https://{slug}.{base}/#/enter?t={token}", "owner": name}
+
+
+class EnterIn(BaseModel):
+    token: str = Field(max_length=80)
+
+
+@router.post("/auth/enter")
+def enter_with_token(body: EnterIn, response: Response, db: Session = Depends(get_db)):
+    """Sign the new owner in once, straight after creating the business, so they do not retype the password."""
+    raw = setting(db, "enter_token")
+    put_setting(db, "enter_token", "")
+    ok = False
+    if raw and "|" in raw:
+        h, exp = raw.split("|", 1)
+        ok = _hl.sha256(body.token.encode()).hexdigest() == h and clock.utcnow().isoformat() < exp
+    if not ok:
+        raise BusinessError("That link has expired. Please sign in with your username and password.", "expired", 401)
+    u = db.scalar(select(User).where(User.role == "owner").order_by(User.id))
+    response.set_cookie(security.COOKIE, security.start_session(db, u), httponly=True, samesite="strict", secure=SECURE_COOKIES, max_age=14 * 86400)
+    security.audit(db, u.id, "login", "first sign-in after creating the business")
+    return {"user": user_out(u)}
+
+
+# ---------------- Assistant ----------------
+from . import assistant as _assistant
+
+
+class AssistantSettingsIn(BaseModel):
+    agents: dict[str, bool] | None = None
+    groq_key: str | None = Field(None, max_length=200)
+
+
+@router.get("/assistant")
+def assistant_inbox(user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    _assistant.run_if_due(db)
+    db.commit()
+    return {**_assistant.inbox(db), "settings": _assistant.settings_out(db)}
+
+
+@router.post("/assistant/run")
+def assistant_run(user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    made = _assistant.run(db)
+    db.commit()
+    return {"made": made, **_assistant.inbox(db), "settings": _assistant.settings_out(db)}
+
+
+class DecideIn(BaseModel):
+    skip_ids: list[int] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/assistant/{pid}/{action}")
+def assistant_decide(pid: int, action: str, body: DecideIn | None = None, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    if action not in ("approve", "skip"):
+        raise BusinessError("Unknown action.", "bad_request", 400)
+    res = _assistant.decide(db, user, pid, action, body.skip_ids if body else None)
+    db.commit()
+    return res
+
+
+@router.put("/assistant/settings")
+def assistant_settings(body: AssistantSettingsIn, user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    _assistant.save_settings(db, body.agents, body.groq_key)
+    audit(db, user.id, "assistant.settings", "key changed" if body.groq_key is not None else "agents changed")
+    db.commit()
+    return _assistant.settings_out(db)
+
+
+@router.post("/assistant/test-key")
+def assistant_test_key(user: User = Depends(need("users")), db: Session = Depends(get_db)):
+    ok, msg = _assistant.test_key(db)
+    return {"ok": ok, "message": msg}
+
+
+@router.get("/assistant/count")
+def assistant_count(user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    return {"pending": _assistant.pending_count(db)}
+
+
+class CaptureIn(BaseModel):
+    text: str = Field(..., min_length=3, max_length=300)
+
+
+@router.post("/capture")
+def capture_text(body: CaptureIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
+    from . import capture
+    r = capture.read(db, body.text)
+    db.commit()  # records AI usage
+    return r

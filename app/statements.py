@@ -127,6 +127,26 @@ def _learn(db: Session):
     return tok
 
 
+def guess_category(kind: str, desc: str, cats: dict, by_name: dict, learn) -> tuple[int | None, str]:
+    """Best category for one line: what the owner already did with similar words, then keyword rules."""
+    score: Counter = Counter()
+    for w in set(_tokens(desc)):
+        c = learn.get((kind, w))
+        if c:
+            tot = sum(c.values())
+            for k, n in c.items():
+                score[k] += n / tot
+    if score:
+        k, sc = score.most_common(1)[0]
+        if k in cats and sc >= 0.6 and cats[k].kind in (("income", "owner") if kind == "in" else ("expense", "owner")):
+            return k, "learned"
+    for pat, name in RULES:
+        c = by_name.get(name.lower())
+        if c and re.search(pat, desc.lower()) and c.kind == ("income" if kind == "in" else "expense"):
+            return c.id, "rule"
+    return None, ""
+
+
 def preview(db: Session, text: str, account_id: int) -> dict:
     rows = read_rows(text)
     if len(rows) > MAX_ROWS:
@@ -146,24 +166,7 @@ def preview(db: Session, text: str, account_id: int) -> dict:
         dup = existing[key] > 0
         if dup:
             existing[key] -= 1
-        cid, src = None, ""
-        score: Counter = Counter()
-        for w in set(_tokens(r["desc"])):
-            c = learn.get((r["kind"], w))
-            if c:
-                tot = sum(c.values())
-                for k, n in c.items():
-                    score[k] += n / tot
-        if score:
-            k, s = score.most_common(1)[0]
-            if k in cats and s >= 0.6 and cats[k].kind in (("income", "owner") if r["kind"] == "in" else ("expense", "owner")):
-                cid, src = k, "learned"
-        if cid is None:
-            for pat, name in RULES:
-                c = by_name.get(name.lower())
-                if c and re.search(pat, r["desc"].lower()) and c.kind == ("income" if r["kind"] == "in" else "expense"):
-                    cid, src = c.id, "rule"
-                    break
+        cid, src = guess_category(r["kind"], r["desc"], cats, by_name, learn)
         pid = next((i for i, n in parties if n.lower() in r["desc"].lower()), None)
         ok.append({"line": r["line"], "date": r["date"].isoformat(), "desc": r["desc"][:200], "kind": r["kind"], "amount_kobo": r["amount_kobo"], "category_id": cid, "source": src, "party_id": pid, "duplicate": dup})
     return {"rows": ok, "skipped": bad[:20], "skipped_count": len(bad),
