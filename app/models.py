@@ -214,3 +214,17 @@ class Proposal(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     __table_args__ = (Index("ix_prop_status", "status", "id"),)
+
+
+class BillingPayment(Base):
+    """One payment that extended a business's subscription. The reference is unique, so a repeated webhook cannot count twice."""
+    __tablename__ = "billing_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reference: Mapped[str] = mapped_column(String(80), unique=True)
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    months: Mapped[int] = mapped_column(Integer, default=0)
+    days: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(10), default="paystack")  # paystack | manual
+    email: Mapped[str] = mapped_column(String(120), default="")
+    paid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)

@@ -2,31 +2,31 @@
 (() => {
 const { esc, fmt } = PF;
 const ago = iso => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)); return m < 60 ? `${m || 1}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
-const sortList = p => `<div class="asst-sort">${p.data.items.map(i => `<label class="row between" style="padding:5px 0;gap:8px"><span style="min-width:0"><b class="sm">${esc(i.desc)}</b><span class="xs muted"> · ${fmt(i.amount_kobo)}</span><br><span class="xs">→ ${esc(i.category)} ${i.source === 'ai' ? '✨' : ''}</span></span><input type="checkbox" checked data-sort="${p.id}" value="${i.id}"></label>`).join('')}</div>`;
-const label = p => ({ chase: '⏰ Payment reminder', sort: '🗂 Sort entries', brief: '☀️ Morning brief' })[p.kind];
-const yes = p => p.kind === 'chase' ? (p.data.phone ? 'Approve & open WhatsApp' : 'Approve (no phone saved)') : p.kind === 'sort' ? 'Apply these categories' : 'Got it';
-const card = p => `<div class="card asst" data-id="${p.id}">
-  <div class="row between"><div><div class="lbl">${label(p)}</div><b>${esc(p.title)}</b></div>${p.kind === 'chase' ? `<b class="mono out">${fmt(p.data.kobo)}</b>` : ''}</div>
-  <p class="asst-body" id="asst-b-${p.id}">${esc(p.body)}</p>${p.kind === 'sort' ? sortList(p) : ''}
-  <div class="xs muted">${p.ai ? '✨ AI helped · numbers from your books' : p.kind === 'sort' ? 'Matched from your past entries · you can untick any' : 'Standard wording · numbers from your books'}${p.kind === 'chase' ? ` · ${p.data.days_late} days late` : ''}</div>
-  <div class="row" style="gap:8px;margin-top:10px">
-    <button class="btn" data-act="asst-yes" data-id="${p.id}">${yes(p)}</button>
-    <button class="btn ghost" data-act="asst-no" data-id="${p.id}">Skip</button></div></div>`;
-const done = p => `<div class="rcrow"><div><b>${esc(p.title)}</b><div class="xs muted">${p.status === 'done' ? 'Approved' : 'Skipped'}</div></div></div>`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const ICON = { chase: '⏰', sort: '🗂', brief: '☀️' }, LABEL = { chase: 'Payment reminder', sort: 'Sort entries', brief: 'Morning brief' };
+const sortList = p => `<div class="ax-sort" role="group" aria-label="Entries to sort">${p.data.items.map(i => `<label class="ax-sr"><input type="checkbox" checked data-sort="${p.id}" value="${i.id}"><span class="ax-sd"><b>${esc(i.desc)}</b><span class="xs muted">${fmt(i.amount_kobo)} → ${esc(i.category)}${i.source === 'ai' ? ' ✨' : ''}</span></span></label>`).join('')}</div>`;
+const yes = p => p.kind === 'chase' ? (p.data.phone ? 'Approve and open WhatsApp' : 'Approve (no phone saved)') : p.kind === 'sort' ? 'Apply these categories' : 'Got it';
+const meta = p => p.ai ? '✨ AI helped with the wording · numbers come from your books' : p.kind === 'sort' ? 'Matched from your past entries · untick any you disagree with' : p.kind === 'chase' ? `${plural(p.data.days_late, 'day')} late · standard wording · numbers from your books` : 'Standard wording · numbers from your books';
+const card = p => `<article class="card ax-card" data-id="${p.id}">
+  <header class="ax-h"><span class="ax-ic" aria-hidden="true">${ICON[p.kind]}</span><div><div class="lbl">${LABEL[p.kind]}</div><b class="ax-t">${esc(p.title)}</b></div>${p.kind === 'chase' ? `<b class="mono out ax-amt">${fmt(p.data.kobo)}</b>` : ''}</header>
+  ${p.kind === 'sort' ? `<p class="ax-note">${esc(p.body)}</p>${sortList(p)}` : `<blockquote class="ax-msg">${esc(p.body)}</blockquote>`}
+  <div class="xs muted">${meta(p)}</div>
+  <div class="ax-act"><button class="btn" data-act="asst-yes" data-id="${p.id}">${yes(p)}</button><button class="btn ghost" data-act="asst-no" data-id="${p.id}">Skip</button></div></article>`;
+const done = p => `<div class="ax-done"><span aria-hidden="true">${p.status === 'done' ? '✓' : '–'}</span><span>${esc(p.title)}</span><span class="xs muted">${p.status === 'done' ? 'Approved' : 'Skipped'}</span></div>`;
 PF.routes.assistant = async () => {
   const d = await PF.get('/api/assistant'), s = d.settings, owner = PF.can('users');
   PF._asst = d;
   return `<div class="page-title">Your assistant</div>
-  <p class="muted sm" style="margin:-4px 0 14px">It watches your books and prepares the boring jobs. <b>Nothing is sent or changed until you approve it.</b> Every figure comes from your entries; AI only helps with wording.</p>
-  <div class="row" style="gap:8px;margin-bottom:12px"><button class="btn" data-act="say">✍ Say it</button><button class="btn ghost" data-act="asst-run">↻ Check now</button><span class="xs muted" style="align-self:center">${s.last_run ? 'Last checked ' + esc(s.last_run) : 'Not checked yet'}</span></div>
+  <p class="muted sm ax-intro">It watches your books and prepares the boring jobs. <b>Nothing is sent or changed until you approve it.</b> Every figure comes from your entries; AI only helps with wording.</p>
+  <div class="ax-bar"><button class="btn" data-act="say">✍ Say it</button><button class="btn ghost" data-act="asst-run">↻ Check now</button><span class="xs muted">${s.last_run ? 'Last checked ' + esc(s.last_run) : 'Not checked yet'}</span></div>
   <div id="asst-list">${d.pending.length ? d.pending.map(card).join('') : PF.empty('✅', 'Nothing needs you', 'When a customer is late or a new day starts, suggestions show up here.')}</div>
-  ${d.recent.length ? `<div class="lbl" style="margin:18px 0 6px">Recently handled</div>${d.recent.map(done).join('')}` : ''}
-  ${owner ? `<div class="lbl" style="margin:22px 0 6px">Settings</div><div class="card">
-    ${s.agents.map(a => `<label class="row between" style="padding:6px 0"><span>${esc(a.name)}</span><input type="checkbox" data-asst-toggle data-agent="${a.id}" ${a.on ? 'checked' : ''}></label>`).join('')}
-    <hr class="sep"><div class="lbl">Free AI wording (optional)</div>
+  ${d.recent.length ? `<div class="lbl ax-sec">Recently handled</div><div class="card ax-recent">${d.recent.map(done).join('')}</div>` : ''}
+  ${owner ? `<div class="lbl ax-sec">Settings</div><div class="card ax-set">
+    ${s.agents.map(a => `<label class="ax-sw"><span>${esc(a.name)}</span><input type="checkbox" data-asst-toggle data-agent="${a.id}" ${a.on ? 'checked' : ''}></label>`).join('')}
+    <div class="ax-aiset"><div class="lbl">Free AI wording (optional)</div>
     <p class="xs muted">Paste a free Groq key from console.groq.com. Without it the assistant still works, with standard wording. ${s.key_set ? `Key saved (${esc(s.key_hint)}).` : ''}</p>
-    <div class="row" style="gap:8px"><input class="inp" id="asst-key" type="password" placeholder="${s.key_set ? 'Replace key' : 'gsk_…'}" autocomplete="off"><button class="btn ghost" data-act="asst-key-save">Save</button>${s.key_set ? '<button class="btn ghost" data-act="asst-key-test">Test</button>' : ''}</div>
-    <div class="xs muted" style="margin-top:6px">AI used today: ${s.ai_used} of ${s.ai_limit} (the limit protects your free allowance).</div></div>` : ''}`;
+    <div class="ax-key"><input class="inp" id="asst-key" type="password" aria-label="Groq key" placeholder="${s.key_set ? 'Replace key' : 'gsk_…'}" autocomplete="off"><button class="btn ghost" data-act="asst-key-save">Save</button>${s.key_set ? '<button class="btn ghost" data-act="asst-key-test">Test</button>' : ''}</div>
+    <div class="xs muted">AI used today: ${s.ai_used} of ${s.ai_limit}. The limit protects your free allowance.</div></div></div>` : ''}`;
 };
 const after = async () => { PF.render(); };
 PF.acts['asst-run'] = async () => { const r = await PF.post('/api/assistant/run', {}); PF.toast(Object.values(r.made).reduce((a, b) => a + b, 0) ? 'New suggestions ready' : 'Nothing new'); after(); };

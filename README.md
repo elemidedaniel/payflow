@@ -96,3 +96,21 @@ Not built yet (need outside accounts or servers): hosted multi-business, live ba
 - **Backups**: `python -m app.cli backup-all [folder]` saves everything (one dump on Postgres, one file per business on SQLite) and keeps the newest 14. `reset-owner <username> <password> <business-address>` works for hosted owners.
 - **Deploy**: `Dockerfile`, `docker-compose.yml` (Postgres + app + automatic HTTPS + nightly backups) and `Caddyfile`. Certificates are only issued for the main address and businesses that exist. Follow `DEPLOY.md`.
 - The Docker image build and real certificates were not run where this was built; everything else (including the Postgres schema setup) was tested.
+
+## v15: Desktop, keyboard and screen-reader pass
+- **Wide screens**: Money, People and Reports get a "Right now" side panel (cash, owed to you, you owe, and what needs you today) from 1180px wide. Phones are unchanged.
+- **Keyboard and screen readers**: a "Skip to content" link; each page sets its tab title and moves focus to the page; pop-up sheets take focus, keep Tab inside, close with Esc and give focus back to the button you used; messages are announced.
+- **Contrast**: the light theme's orange, amber and blue text now meet WCAG AA. An automated check (axe-core, WCAG A and AA) runs clean on Home, Money, People, Till, Reports, Ask, Assistant, Stock and What-if, in light and dark, on phone and desktop.
+- **Fix**: the morning brief now lists what needs attention (it always said "Nothing needs you today" before).
+Automated checks do not catch everything; try the app with a screen reader and keyboard only before claiming full accessibility.
+
+### v15 fix: Your assistant screen
+- Rebuilt the layout (cards, message box, approve/skip buttons, settings). The old version reused a list-row style by mistake, so buttons were squeezed and text overlapped.
+- One "Sort entries" suggestion at a time: a newer list replaces an older one, so the same entry is never shown twice. An unread morning brief refreshes with the latest facts. "1 day late" is now singular.
+
+## v16: Billing (hosted sites)
+- Free trial (14 days), then pay through Paystack (test mode first). Plans: 1 month, or 12 months for 10. If unpaid: 7 days' grace, then **read-only** (view and download only). Nothing is deleted.
+- Safe by design: the server sets the price; a payment is only applied after asking Paystack again (status, currency, amount); the same payment never counts twice; webhooks must carry a valid Paystack signature.
+- Owner screen "Billing and plan", a banner when the plan needs attention, and `python -m app.cli billing` / `billing-grant <address> <days>` for support.
+- Offline entries saved on a phone are kept (not discarded) while a business is paused.
+- Not tested against Paystack's live servers (they cannot be reached from where this was built): Paystack's answers are faked in the tests. Do the test-mode walk-through in DEPLOY.md before charging anyone.

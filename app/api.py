@@ -1009,6 +1009,8 @@ def tenant_create(body: TenantIn, request: Request):
     try:
         with tenancy.session_factory(slug)() as tdb:
             owner = _setup_business(tdb, body)
+            from . import billing as _billing
+            _billing.start_trial(tdb)
             token = _sec.token_urlsafe(24)
             put_setting(tdb, "enter_token", _hl.sha256(token.encode()).hexdigest() + "|" + (now + _td(minutes=15)).isoformat())
             tdb.commit()
@@ -1107,3 +1109,78 @@ def capture_text(body: CaptureIn, user: User = Depends(need("write")), db: Sessi
     r = capture.read(db, body.text)
     db.commit()  # records AI usage
     return r
+
+
+# ---------------- Billing (hosted sites only) ----------------
+from . import billing as _billing
+
+
+def _owner(user: User = Depends(security.current_user)) -> User:
+    if user.role != "owner":
+        raise BusinessError("Only the owner can manage billing.", "forbidden", 403)
+    return user
+
+
+@router.get("/billing")
+def billing_state(user: User = Depends(security.current_user), db: Session = Depends(get_db)):
+    s = _billing.state(db)
+    if user.role != "owner":
+        s = {k: s[k] for k in ("enabled", "status", "days_left") if k in s}
+    db.commit()
+    return s
+
+
+class CheckoutIn(BaseModel):
+    plan: str = Field(max_length=20)
+    email: str = Field(max_length=120)
+
+
+@router.post("/billing/checkout")
+def billing_checkout(body: CheckoutIn, request: Request, user: User = Depends(_owner), db: Session = Depends(get_db)):
+    if not _billing.enabled():
+        raise BusinessError("Billing is not used on this site.", "billing_off", 404)
+    url = _billing.checkout(db, request.state.tenant, body.plan, body.email)
+    return {"url": url}
+
+
+class ConfirmIn(BaseModel):
+    reference: str = Field(max_length=80)
+
+
+@router.post("/billing/confirm")
+def billing_confirm(body: ConfirmIn, request: Request, user: User = Depends(_owner), db: Session = Depends(get_db)):
+    if not _billing.enabled():
+        raise BusinessError("Billing is not used on this site.", "billing_off", 404)
+    r = _billing.confirm(db, body.reference, request.state.tenant)
+    if r["applied"]:
+        security.audit(db, user.id, "billing.paid", body.reference)
+    return r
+
+
+@router.post("/billing/webhook")
+async def billing_webhook(request: Request):
+    """Paystack calls this on the main address after a payment. We re-ask Paystack before believing it."""
+    import json as _json
+
+    from . import tenancy
+    _root_only(request)
+    raw = await request.body()
+    if not _billing.verify_signature(raw, request.headers):
+        raise BusinessError("Bad signature.", "signature", 401)
+    try:
+        event = _json.loads(raw)
+    except ValueError:
+        return {"ok": True}
+    ref = ((event.get("data") or {}).get("reference")) or ""
+    slug = _billing.reference_slug(ref)
+    if event.get("event") != "charge.success" or not slug or not tenancy.exists(slug):
+        return {"ok": True}  # not for us: acknowledge so Paystack stops resending
+    with tenancy.session_factory(slug)() as tdb:
+        try:
+            _billing.confirm(tdb, ref, slug)
+            tdb.commit()
+        except BusinessError as e:
+            tdb.rollback()
+            if e.code == "paystack":
+                raise  # Paystack was unreachable: answer with an error so it tries again later
+    return {"ok": True}

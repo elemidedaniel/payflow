@@ -110,18 +110,29 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def _check_paid(request, db) -> None:
+    """A business whose subscription has fully lapsed can still look and download, but not record anything new."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    from . import billing
+    if billing.is_locked(db):
+        raise BusinessError("Your PayFlow subscription has ended, so new entries are paused. Your books are safe. Renew under Billing to continue.", "payment_required", 402)
+
+
 def need(cap: str):
-    def dep(user: User = Depends(current_user)) -> User:
+    def dep(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
         if cap not in CAPS.get(user.role, set()):
             raise BusinessError("You do not have permission to do that.", "forbidden", 403)
+        _check_paid(request, db)
         return user
     return dep
 
 
 def need_any(*caps: str):
-    def dep(user: User = Depends(current_user)) -> User:
+    def dep(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
         if not any(c in CAPS.get(user.role, set()) for c in caps):
             raise BusinessError("You do not have permission to do that.", "forbidden", 403)
+        _check_paid(request, db)
         return user
     return dep
 

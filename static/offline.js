@@ -23,7 +23,7 @@ PF.offline = {
       for (const it of [...q]) {
         if (it.u !== PF.state.me.id) continue;
         try { await PF.api('POST', '/api/txns', it.body, { 'Idempotency-Key': it.key }); q = q.filter(x => x.key !== it.key); wr(q); done++; }
-        catch (e) { if (e.code === 'offline') break; if (e.status >= 400 && e.status < 500 && e.status !== 401) { q = q.filter(x => x.key !== it.key); wr(q); PF.toast(`One saved entry could not upload: ${e.message}`, { bad: true }); } else break; }
+        catch (e) { if (e.code === 'offline') break; if (e.status === 402) { PF.toast('Renew your subscription to upload your saved entries. They are kept safely on this device.', { bad: true }); break; } if (e.status >= 400 && e.status < 500 && e.status !== 401) { q = q.filter(x => x.key !== it.key); wr(q); PF.toast(`One saved entry could not upload: ${e.message}`, { bad: true }); } else break; }
       }
       if (done) { PF.toast(`✓ ${done} saved ${done > 1 ? 'entries' : 'entry'} uploaded`); PF.render(); }
     } finally { busy = false; PF.offline.badge(); }

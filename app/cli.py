@@ -4,6 +4,8 @@
     python -m app.cli backup [folder]        copy the books to a safe file (default ~/PayFlow-backups)
     python -m app.cli restore <backup file>  put a backup back (the current books are backed up first)
     python -m app.cli reset                  back up, then clear the books for a fresh start
+    python -m app.cli billing                 hosted sites: every business with its plan status
+    python -m app.cli billing-grant <business-address> <days>   add paid days by hand (for example after a bank transfer)
     python -m app.cli backup-all [folder]    hosted sites: save every business (keeps the newest 14 of each)
 The practice business (data/demo.db) is never touched unless you started PayFlow in practice mode.
 """
@@ -29,6 +31,30 @@ def main(argv: list[str]) -> int:
     from pathlib import Path
 
     from . import backup
+    if argv and argv[0] in ("billing", "billing-grant"):
+        from . import billing, tenancy
+        if not tenancy.multi():
+            print("Billing is only used on hosted sites (PAYFLOW_MULTI=1).")
+            return 1
+        try:
+            if argv[0] == "billing":
+                for slug in tenancy.all_slugs():
+                    with tenancy.session_factory(slug)() as tdb:
+                        st = billing.state(tdb)
+                        tdb.commit()
+                    print(f"{slug:32} {st['status']:8} ends {st['ends']}  ({st['days_left']} days)")
+                return 0
+            if len(argv) != 3 or not argv[2].lstrip("-").isdigit():
+                print("Use: python -m app.cli billing-grant <business-address> <days>")
+                return 2
+            with tenancy.session_factory(tenancy.check_slug(argv[1]))() as tdb:
+                end = billing.grant_days(tdb, int(argv[2]))
+                tdb.commit()
+            print(f"Paid until {end}.")
+            return 0
+        except Exception as e:
+            print(getattr(e, "message", str(e)))
+            return 1
     if argv and argv[0] == "backup-all":
         try:
             files = backup.backup_all(Path(argv[1]).expanduser() if len(argv) > 1 else backup.default_dir())

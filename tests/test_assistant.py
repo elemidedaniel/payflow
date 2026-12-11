@@ -184,3 +184,29 @@ def test_cashier_cannot_capture(owner, staff):
 def test_capture_matches_first_name_even_with_possessive(owner):
     party(owner, "Bola's Kitchen")
     assert owner.post("/api/capture", json={"text": "Sold rice to Bola, 20k"}).json()["party_name"] == "Bola's Kitchen"
+
+
+def test_brief_mentions_what_needs_attention(owner):
+    late_customer(owner)
+    p = [x for x in owner.post("/api/assistant/run").json()["pending"] if x["kind"] == "brief"][0]
+    assert "late" in p["body"] and "₦50,000" in p["body"] and "Nothing needs you" not in p["body"]
+
+
+def test_only_one_sort_suggestion_waits_and_newer_replaces_older(owner):
+    a = acct(owner)
+    owner.post("/api/txns", json={"kind": "out", "amount_kobo": N(100), "account_id": a, "note": "diesel for generator"})
+    first = [x for x in owner.post("/api/assistant/run").json()["pending"] if x["kind"] == "sort"]
+    assert len(first) == 1
+    assert len([x for x in owner.post("/api/assistant/run").json()["pending"] if x["kind"] == "sort"]) == 1  # same list: nothing added
+    owner.post("/api/txns", json={"kind": "out", "amount_kobo": N(200), "account_id": a, "note": "diesel again"})
+    clock.set_today(clock.today() + timedelta(days=1))
+    now = [x for x in owner.post("/api/assistant/run").json()["pending"] if x["kind"] == "sort"]
+    assert len(now) == 1 and len(now[0]["data"]["items"]) == 2 and now[0]["id"] != first[0]["id"]
+
+
+def test_unread_brief_refreshes_with_new_facts(owner):
+    owner.post("/api/assistant/run")
+    late_customer(owner)
+    r = owner.post("/api/assistant/run").json()
+    brief = [x for x in r["pending"] if x["kind"] == "brief"]
+    assert len(brief) == 1 and "late" in brief[0]["body"]

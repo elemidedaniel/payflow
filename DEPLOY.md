@@ -53,6 +53,33 @@ docker compose ps          # every service should say "running" or "healthy"
 
 If a certificate is slow the first time, wait a minute and refresh. `docker compose logs caddy` shows why.
 
+## Charging for PayFlow (Paystack)
+Every new business gets a free trial (14 days). After that it pays for a plan: 1 month, or 12 months for the price of 10.
+If a business stops paying it gets 7 days' grace, then becomes **read-only**: it can still sign in, look at everything and
+download a backup, but cannot record anything new until it pays. Nothing is ever deleted for non-payment.
+Entries saved offline on a phone stay on the phone and upload once the business pays.
+
+Try it in **test mode** first (no real money):
+1. Make a Paystack account and open Settings > API Keys & Webhooks. Copy the **Test Secret Key** (starts `sk_test_`).
+2. Put it in `.env` as `PAYSTACK_SECRET_KEY`. Set `PAYFLOW_PRICE_KOBO` if you want a different price (amount in kobo).
+3. In the same Paystack page set the **Test Webhook URL** to `https://yourdomain.com/api/billing/webhook` (your main address, not a business address).
+   If Paystack shows a webhook signing secret (starts `whsec_`), put it in `.env` as `PAYSTACK_WEBHOOK_SECRET`.
+4. `docker compose up -d` again so the app picks up the new settings.
+5. Create a test business, open **Billing and plan** (owner menu, or Ctrl/Cmd+K), pay with one of Paystack's test cards (listed in Paystack's documentation).
+   You return to the business and the plan should show "Active".
+6. Check what happened: `docker compose exec app python -m app.cli billing`.
+
+Going live: complete Paystack's business verification, swap in the **Live Secret Key** (`sk_live_...`), set the **Live Webhook URL**, restart, and make one small real payment yourself.
+
+How it protects you and your customers:
+- The price is always decided by the server; the browser cannot change it.
+- A payment is only believed after PayFlow asks Paystack about it again, and only if the status, currency and amount match a plan.
+- A payment counts once, even if Paystack sends the message several times.
+- If your Paystack key is not set, businesses simply cannot pay online; use `docker compose exec app python -m app.cli billing-grant <business-address> <days>` for bank transfers.
+
+Not built yet: automatic renewal (each payment is one period, and the owner is reminded by a banner), your own receipts or tax invoices,
+refunds, or different prices for different businesses. Check what you must charge and report for tax before you go live.
+
 ## Backups (do not skip)
 - Backups are saved nightly in `/srv/payflow/backups` and the newest 14 are kept.
 - **A backup on the same server is not enough.** Copy that folder somewhere else every day or week

@@ -104,10 +104,11 @@ def _naira(kobo: int) -> str:
 
 def chase_text(name: str, kobo: int, days: int, tone: str, business: str) -> str:
     n, amt, b = name.split(" ")[0], _naira(kobo), business or "our business"
+    d = f"{days} day{'' if days == 1 else 's'}"
     if tone == "final":
-        return f"Hello {n}, this is {b}. Your balance of {amt} is now {days} days overdue. Please settle it today or call us so we can agree a plan. Thank you."
+        return f"Hello {n}, this is {b}. Your balance of {amt} is now {d} overdue. Please settle it today or call us so we can agree a plan. Thank you."
     if tone == "firm":
-        return f"Hello {n}, {b} here. {amt} is {days} days past due. Please pay this week or tell us when we should expect it. Thank you."
+        return f"Hello {n}, {b} here. {amt} is {d} past due. Please pay this week or tell us when we should expect it. Thank you."
     return f"Hello {n}, a gentle reminder from {b}: {amt} was due a few days ago. Please let us know when you can pay. Thank you!"
 
 
@@ -149,18 +150,22 @@ def run_collections(db: Session) -> int:
 
 
 def brief_text(d: dict) -> str:
-    lines = [i["text"] + (f" ({_naira(i['kobo'])})" if i.get("kobo") else "") for i in d.get("items", [])]
+    lines = [i["text"] + (f" ({_naira(i['kobo'])})" if i.get("kobo") else "") for i in d.get("attention", [])]
     return "; ".join(lines) if lines else "Nothing needs you today."
 
 
 def run_brief(db: Session) -> int:
     d = briefing.digest(db)
     base = f"Cash on hand {_naira(d['cash_kobo'])}. {brief_text(d).rstrip('.')}."
-    nums = [_naira(d["cash_kobo"])] + [_naira(i["kobo"]) for i in d.get("items", []) if i.get("kobo")]
+    nums = [_naira(d["cash_kobo"])] + [_naira(i["kobo"]) for i in d.get("attention", []) if i.get("kobo")]
     out = ask_ai(db, "You turn a small business owner's daily facts into a warm 2 to 3 sentence good-morning note in plain English. "
                      "Use ONLY the facts given. Keep every amount exactly as written. Do not give advice that is not in the facts. Reply with the note only.", base)
     ai = bool(out and _facts_kept(out, nums))
-    return int(_add(db, "brief", "brief", "Your morning brief", out if ai else base, {"items": d.get("items", [])}, f"brief:{clock.today().isoformat()}", ai))
+    old = db.scalar(select(Proposal).where(Proposal.dedupe == f"brief:{clock.today().isoformat()}", Proposal.status == "pending"))
+    if old:  # still unread today: keep it fresh instead of leaving yesterday's wording
+        old.body, old.ai, old.data = (out if ai else base), ai, json.dumps({"items": d.get("attention", [])})
+        return 0
+    return int(_add(db, "brief", "brief", "Your morning brief", out if ai else base, {"items": d.get("attention", [])}, f"brief:{clock.today().isoformat()}", ai))
 
 
 def _ai_sort(db: Session, lines: list[dict], cats: dict) -> dict[int, int]:
@@ -207,6 +212,11 @@ def run_bookkeeper(db: Session) -> int:
     for f in found:
         f["category"] = cats[f["category_id"]].name
     found.sort(key=lambda f: -f["id"])
+    waiting = db.scalars(select(Proposal).where(Proposal.kind == "sort", Proposal.status == "pending")).all()
+    if any({i["id"] for i in json.loads(w.data)["items"]} == {f["id"] for f in found} for w in waiting):
+        return 0  # the same suggestion is already waiting
+    for w in waiting:  # a newer list replaces older ones, so you never see the same entry twice
+        w.status, w.decided_at = "skipped", clock.utcnow()
     n_ai = sum(1 for f in found if f["source"] == "ai")
     return int(_add(db, "bookkeeper", "sort", f"Sort {len(found)} {'entry' if len(found) == 1 else 'entries'}", f"{len(found)} unsorted {'entry' if len(found) == 1 else 'entries'}. I matched them from your past habits" + (f" and AI for {n_ai}." if n_ai else "."),
                     {"items": found}, f"sort:{clock.today().isoformat()}", bool(n_ai)))
