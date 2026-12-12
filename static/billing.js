@@ -20,9 +20,11 @@ PF.routes.billing = async () => {
   if (!PF.can('users')) return `<div class="page-title">Plan</div><div class="card"><b>${WORDS[s.status]}</b><p class="muted sm">${s.status === 'locked' ? 'New entries are paused until the owner renews.' : 'Ask the owner about the plan.'}</p></div>`;
   const pend = ss.get();
   return `<div class="page-title">Billing and plan</div>
-  <div class="card bl-card bl-${s.status}"><div class="lbl">Your plan</div><div class="bl-st">${WORDS[s.status]}</div><p class="muted sm" style="margin:6px 0 0">${note(s)}</p></div>
+  <div class="card bl-card bl-${s.status}"><div class="lbl" style="display:flex;justify-content:space-between">Your plan <button class="link" data-act="bl-receipts">Receipts</button></div><div class="bl-st">${WORDS[s.status]}</div><p class="muted sm" style="margin:6px 0 0">${note(s)}</p></div>
+  ${s.auto?.has_card || s.auto?.on ? `<div class="card"><div class="lbl">Automatic renewal</div><p style="margin:6px 0"><b>${s.auto.on ? 'On' : 'Off'}</b>${s.auto.card ? ' · ' + esc(s.auto.card) : ''}</p>${s.auto.failed ? '<p class="out sm">The last 3 attempts to charge your card did not work, so automatic renewal is paused. Please renew below.</p>' : '<p class="muted sm">PayFlow charges your saved card the day before your plan ends.</p>'}<button class="btn ghost sm" data-act="bl-auto" data-on="${s.auto.on ? 0 : 1}">${s.auto.on ? 'Turn off and forget my card' : 'Turn on'}</button></div>` : ''}
   ${s.can_pay ? `<div class="card"><div class="lbl">Renew</div>
     <div class="bl-plans" role="radiogroup" aria-label="Choose a plan">${s.plans.map((p, i) => `<label class="bl-plan"><input type="radio" name="plan" value="${p.id}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.label)}</b><span class="mono">${fmt(p.amount_kobo)}</span></span></label>`).join('')}</div>
+    <label class="bl-auto"><input type="checkbox" id="bl-autochk" ${s.auto?.on ? 'checked' : ''}><span><b>Renew automatically</b><small>Paystack saves your card token (never the card number). You are charged only when the plan is about to end, and you can turn this off any time.</small></span></label>
     <label class="lbl" for="bl-email" style="display:block;margin:14px 0 6px">Email for your receipt</label>
     <input class="inp" id="bl-email" type="email" autocomplete="email" value="${esc(s.email || '')}" placeholder="you@yourshop.com" style="width:100%">
     <button class="btn block" data-act="bl-pay" style="margin-top:12px">Pay securely with Paystack</button>
@@ -31,9 +33,9 @@ PF.routes.billing = async () => {
   : `<div class="card"><b>Online payment is not switched on yet</b><p class="muted sm">Please contact PayFlow support to renew.</p></div>`}`;
 };
 PF.acts['bl-pay'] = async el => {
-  const plan = document.querySelector('input[name=plan]:checked')?.value, email = document.getElementById('bl-email').value.trim();
+  const plan = document.querySelector('input[name=plan]:checked')?.value, email = document.getElementById('bl-email').value.trim(), auto = !!document.getElementById('bl-autochk')?.checked;
   el.disabled = true;
-  try { const r = await PF.post('/api/billing/checkout', { plan, email }); location.href = r.url; }
+  try { const r = await PF.post('/api/billing/checkout', { plan, email, auto }); location.href = r.url; }
   catch (e) { el.disabled = false; PF.toast(e.message, { bad: true }); }
 };
 const confirm = async () => {
@@ -42,6 +44,24 @@ const confirm = async () => {
   catch (e) { if (e.code === 'not_paid') PF.toast(e.message, { bad: true }); else { ss.set(null); PF.toast(e.message, { bad: true }); } }
 };
 PF.acts['bl-check'] = confirm;
+PF.acts['bl-auto'] = async el => { try { await PF.post('/api/billing/auto', { on: el.dataset.on === '1' }); bust(); PF.toast(el.dataset.on === '1' ? 'Automatic renewal on' : 'Turned off. Your card was forgotten.'); PF.render(); } catch (e) { PF.toast(e.message, { bad: true }); } };
+PF.acts['bl-receipts'] = async () => {
+  try {
+    const r = (await PF.get('/api/billing/receipts')).items; PF._rcpt = Object.fromEntries(r.map(x => [x.id, x]));
+    PF.sheet(`<div class="head"><h2>Receipts</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${r.length ? r.map(x => `<button class="row" data-act="bl-rcpt" data-id="${x.id}" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(x.number)}</div><div class="s">${day(x.date)} · ${x.months} month${x.months === 1 ? '' : 's'}</div></div><div class="a num">${fmt(x.amount_kobo)}</div></button>`).join('') : PF.empty('🧾', 'No payments yet', 'Your receipts appear here after you pay.')}`);
+  } catch (e) { PF.toast(e.message, { bad: true }); }
+};
+PF.acts['bl-rcpt'] = el => {
+  const x = PF._rcpt[el.dataset.id], o = x.operator; PF.closeSheet(); document.getElementById('pack')?.remove();
+  const d = document.createElement('div'); d.id = 'pack';
+  d.innerHTML = `<div class="pk-bar"><button class="btn sm sec" data-act="pack-close">‹ Close</button><button class="btn sm" data-act="pack-print">Print or save as PDF</button></div>
+  <article class="pk"><div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start"><div><h1>${esc(o.name)}</h1>${o.address ? `<p class="xs">${esc(o.address)}</p>` : ''}${o.tin ? `<p class="xs">TIN: ${esc(o.tin)}</p>` : ''}</div><div style="text-align:right"><h2 style="margin:0;font-size:22px">${esc(x.title)}</h2><p class="xs">${esc(x.number)}<br>${day(x.date)}</p></div></div>
+  <h3>Billed to</h3><p style="margin:4px 0;font-size:16px"><b>${esc(x.business)}</b>${x.email ? '<br>' + esc(x.email) : ''}</p>
+  <table style="margin-top:18px"><thead><tr><th>Description</th><th class="r">Amount</th></tr></thead><tbody><tr><td>PayFlow subscription, ${x.months} month${x.months === 1 ? '' : 's'}${x.paid_until ? ' (paid until ' + day(x.paid_until) + ')' : ''}</td><td class="r">${fmt(x.net_kobo)}</td></tr>
+  ${x.vat_kobo ? `<tr><td>VAT (${x.vat_pct}%)</td><td class="r">${fmt(x.vat_kobo)}</td></tr>` : ''}<tr class="tot"><td>Total paid</td><td class="r">${fmt(x.amount_kobo)}</td></tr></tbody></table>
+  <p class="xs" style="margin-top:20px">Reference ${esc(x.reference)}. ${esc(x.note)}</p></article>`;
+  document.body.appendChild(d); document.body.classList.add('packing'); window.scrollTo(0, 0);
+};
 
 /* banner on every page when the plan needs attention */
 let cache = null; const bust = () => { cache = null; };

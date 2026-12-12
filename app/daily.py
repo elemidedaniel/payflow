@@ -12,8 +12,15 @@ from .db import SessionLocal
 log = logging.getLogger("payflow.daily")
 
 
-def _one(factory) -> str:
+def _one(factory, slug: str = "") -> str:
     with factory() as db:
+        if slug:
+            try:  # charge a saved card first if the owner chose automatic renewal
+                billing.renew_due(db, slug)
+                db.commit()
+            except Exception:
+                db.rollback()
+                log.exception("renewal failed for %s", slug)
         if billing.is_locked(db):
             return "skipped"
         before = assistant._get(db, "assistant.last_run")
@@ -31,7 +38,7 @@ def run_all() -> dict:
     out = {}
     for name, factory in targets:
         try:
-            out[name] = _one(factory)
+            out[name] = _one(factory, name if tenancy.multi() else "")
         except Exception:  # keep going; log without any customer data
             log.exception("daily round failed for %s", name)
             out[name] = "failed"

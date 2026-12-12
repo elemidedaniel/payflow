@@ -22,6 +22,14 @@ PF.acts['prod-open'] = el => {
   const upd = () => { const q = parseInt(document.getElementById('pr-qty')?.value) || 0; const t = document.getElementById('pr-tot'); if (t) t.textContent = q > 0 ? `${q} × ${fmt(p.price_kobo)} = ${fmt(q * p.price_kobo)}` : ''; };
   document.getElementById('pr-qty')?.addEventListener('input', upd); upd();
 };
+PF.acts['till-stock'] = async () => {
+  const d = await PF.get('/api/products'); PF._prods = Object.fromEntries(d.items.map(p => [p.id, p]));
+  const items = d.items.filter(p => p.price_kobo > 0);
+  PF.sheet(`<div class="head"><h2>Sell from stock</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+    ${items.length ? `<input class="inp" id="ts-q" placeholder="Search products" aria-label="Search products" style="margin-bottom:10px"><div class="ts-grid" id="ts-grid">${items.map(p => `<button class="ts-tile" data-act="prod-open" data-id="${p.id}" data-name="${esc(p.name.toLowerCase())}" ${p.qty <= 0 ? 'aria-disabled="true"' : ''}><b>${esc(p.name)}</b><span class="num">${fmt(p.price_kobo)}</span><small class="${p.status !== 'ok' ? 'warn' : ''}">${p.qty <= 0 ? 'Out of stock' : p.qty + ' ' + esc(p.unit)}</small></button>`).join('')}</div>`
+    : PF.empty('📦', 'No products to sell yet', 'Ask the owner to add products in Stock.')}`);
+  document.getElementById('ts-q')?.addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('#ts-grid .ts-tile').forEach(b => { b.style.display = !q || b.dataset.name.includes(q) ? '' : 'none'; }); });
+};
 PF.acts['prod-sell'] = async el => {
   const p = PF._pr, err = document.getElementById('pr-err'); el.disabled = true;
   try { const r = await PF.post(`/api/products/${p.id}/sell`, { qty: parseInt(document.getElementById('pr-qty').value) || 0, account_id: +document.getElementById('pr-acct').value }); PF.closeSheet(); PF.toast(`✓ Sold for ${fmt(r.total_kobo)}. ${r.left} left`); PF.render(); }

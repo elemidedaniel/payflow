@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#101310">
+<title>Pay an invoice</title>
+<script>try{var t=localStorage.getItem("pf-theme")||"auto";if(t==="auto")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.setAttribute("data-theme",t)}catch(e){document.documentElement.setAttribute("data-theme","dark")}</script>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=Geist+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/theme2.css">
+<style>
+.pp{max-width:460px;margin:0 auto;padding:max(24px,env(safe-area-inset-top)) 18px 40px}
+.pp-biz{font-family:'Space Grotesk',Inter,sans-serif;font-weight:700;font-size:22px;margin:8px 0 2px}.pp-sub{opacity:.75;margin:0 0 18px}
+.pp-amt{font-family:'Geist Mono',monospace;font-weight:700;font-size:38px;letter-spacing:-.02em;margin:4px 0}
+.pp-row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line,rgba(127,127,127,.2))}.pp-row:first-of-type{border-top:0}
+.pp-ok{text-align:center;padding:28px 12px}.pp-ok .tick{font-size:54px}.pp-lock{font-size:12px;opacity:.7;text-align:center;margin-top:14px;line-height:1.5}
+.pp .inp{width:100%}.pp-tag{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;border:1px solid currentColor}.pp-tag.late{color:#B8431F}.pp-tag.ok{color:#17692f}
+</style>
+</head>
+<body>
+<main class="pp" id="app" aria-live="polite"><p class="muted" style="text-align:center;margin-top:60px">Loading…</p></main>
+<script>
+(() => {
+const app = document.getElementById('app'), token = location.pathname.split('/').pop(), q = new URLSearchParams(location.search);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = k => '₦' + (k / 100).toLocaleString('en-NG', { minimumFractionDigits: k % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' });
+const api = async (path, body) => {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json', 'x-requested-with': 'payflow' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.detail || 'Something went wrong. Please try again.'), { code: j.code, status: r.status }); return j;
+};
+const KEY = 'pf-pay-' + token, ref = q.get('reference') || q.get('trxref') || (() => { try { return sessionStorage.getItem(KEY); } catch { return null; } })();
+const shell = (v, inner) => { document.title = 'Pay ' + v.number + ' · ' + v.business; app.innerHTML = `<p class="pp-biz">${esc(v.business)}</p><p class="pp-sub">Invoice ${esc(v.number)}${v.customer ? ' for ' + esc(v.customer) : ''}</p>${inner}`; };
+const done = v => shell(v, `<div class="card pp-ok"><div class="tick" aria-hidden="true">✅</div><h2 style="margin:8px 0">Thank you!</h2><p class="muted">Your payment was received. ${esc(v.business)} has been notified, and Paystack will email your receipt.</p></div>`);
+const view = v => {
+  if (v.open_kobo <= 0) return shell(v, `<div class="card pp-ok"><div class="tick" aria-hidden="true">✅</div><h2 style="margin:8px 0">This invoice is paid</h2><p class="muted">There is nothing left to pay. Thank you!</p></div>`);
+  const late = v.status === 'overdue';
+  shell(v, `<div class="card"><div class="lbl">Amount due</div><div class="pp-amt">${money(v.open_kobo)}</div><span class="pp-tag ${late ? 'late' : 'ok'}">${late ? 'Overdue' : 'Due ' + esc(day(v.due_date))}</span>
+    ${v.open_kobo < v.total_kobo ? `<div class="pp-row" style="margin-top:12px"><span class="muted">Invoice total</span><b>${money(v.total_kobo)}</b></div>` : ''}</div>
+    ${v.can_pay ? `<div class="card"><label class="field"><span>Your email (for your receipt)</span><input class="inp" id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>
+      <details class="how"><summary>Pay only part of it</summary><label class="field"><span>Amount in naira</span><input class="inp" id="part" inputmode="decimal" placeholder="${(v.open_kobo / 100).toFixed(0)}"></label></details>
+      <div class="err" id="err" role="alert"></div><button class="btn block" id="go">Pay ${money(v.open_kobo)} securely</button></div>
+      <p class="pp-lock">🔒 You pay on Paystack's secure page with a card, bank transfer or USSD. ${esc(v.business)} never sees your card details.</p>`
+    : `<div class="card"><b>Online payment is not available for this invoice.</b><p class="muted sm">Please contact ${esc(v.business)} to pay.</p></div>`}`);
+  document.getElementById('go')?.addEventListener('click', async e => {
+    const b = e.currentTarget, err = document.getElementById('err'), part = document.getElementById('part')?.value.trim(); err.textContent = ''; b.disabled = true;
+    const amt = part ? Math.round(parseFloat(part.replace(/,/g, '')) * 100) : null;
+    if (part && !(amt > 0)) { err.textContent = 'Enter the amount as a number, for example 5000.'; b.disabled = false; return; }
+    try { const r = await api(`/api/pay/p/${token}/start`, { email: document.getElementById('em').value.trim(), amount_kobo: amt }); location.href = r.url; }
+    catch (x) { err.textContent = x.message; b.disabled = false; }
+  });
+};
+(async () => {
+  let v; try { v = await api(`/api/pay/p/${token}`); } catch (e) { return void (app.innerHTML = `<div class="card pp-ok" style="margin-top:40px"><div class="tick" aria-hidden="true">🔗</div><h2>This link is not valid</h2><p class="muted">${esc(e.message)} Please ask the business for a new payment link.</p></div>`); }
+  if (ref && /^pi-\d+-[0-9a-f]{12}$/.test(ref)) {
+    shell(v, `<div class="card pp-ok"><p>Checking your payment…</p></div>`);
+    try { await api(`/api/pay/p/${token}/check`, { reference: ref }); try { sessionStorage.removeItem(KEY); } catch { } history.replaceState(null, '', location.pathname); return done(v); }
+    catch (e) { if (e.code !== 'not_paid') { history.replaceState(null, '', location.pathname); } else { shell(v, `<div class="card"><b>We have not received your payment yet.</b><p class="muted sm">If money left your account, wait a minute and check again. You will not be charged twice.</p><button class="btn block" id="again">Check again</button></div>`); try { sessionStorage.setItem(KEY, ref); } catch { } return void document.getElementById('again').addEventListener('click', () => location.reload()); } }
+    try { v = await api(`/api/pay/p/${token}`); } catch { }
+  }
+  view(v);
+})();
+})();
+</script>
+</body>
+</html>

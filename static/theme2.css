@@ -402,3 +402,42 @@ main:focus{outline:none}
 .bl-plan{display:grid;grid-template-columns:22px 1fr;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;cursor:pointer}
 .bl-plan:has(input:checked){border-color:var(--brand);background:var(--s2)}
 .bl-plan span{display:flex;justify-content:space-between;gap:10px}.bl-plan input{accent-color:var(--brand);width:18px;height:18px}
+
+/* till: sell from stock */
+.ts-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:56vh;overflow:auto;padding:2px}
+.ts-tile{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;padding:14px;border-radius:16px;border:1px solid var(--line,rgba(127,127,127,.25));background:var(--card,transparent);color:inherit;font:inherit;min-height:84px}
+.ts-tile b{font-size:15px;line-height:1.2}.ts-tile .num{font-size:17px;font-weight:700}.ts-tile small{opacity:.75}.ts-tile small.warn{color:var(--amber,#7D5900);opacity:1;font-weight:600}
+.ts-tile[aria-disabled=true]{opacity:.55}.ts-tile:focus-visible{outline:3px solid var(--ice,#0A6F88);outline-offset:2px}
+@media(min-width:720px){.ts-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* weekly report card */
+.wk-eyebrow{font:500 12px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;opacity:.7;margin:0 0 4px}
+.wk h1{margin:0 0 10px}.wk-head{font-size:21px;line-height:1.35;font-weight:600;margin:0 0 18px}
+.wk-grid{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:10px;margin-bottom:10px}.wk-3{grid-template-columns:repeat(3,1fr)}
+.wk-cell{border:1px solid var(--line,rgba(127,127,127,.25));border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.wk-cell span{font-size:12px;opacity:.75}.wk-cell b{font-size:20px;overflow-wrap:anywhere}.wk-big b{font-size:24px}.wk-cell small{font-size:12px}
+.wk-chg{font-size:12px;opacity:.8}.wk-chg.up{color:var(--lime,#1a7f37);opacity:1}.wk-chg.down{color:var(--coral,#B8431F);opacity:1}
+.wk-todo{padding-left:20px;margin:6px 0 16px;line-height:1.6}.wk-ok{color:var(--lime,#1a7f37);font-weight:600;margin:12px 0}
+.wk-two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:8px}
+@media(max-width:560px){.wk-grid,.wk-3{grid-template-columns:1fr 1fr}.wk-big{grid-column:1/-1}.wk-two{grid-template-columns:1fr}}
+@media print{.wk-cell{break-inside:avoid}}
+
+/* sheets and toasts must stay visible over a printable page (report, invoice) */
+body.packing>#scrim,body.packing>.toast{display:flex!important}
+body.packing>.toast{display:block!important}
+/* connections */
+.cn-sec{margin-bottom:12px}.cn-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}.cn-head h3{margin:0}.cn-head .pill{margin-left:auto;white-space:nowrap}
+.cn-steps{margin:8px 0 0;padding-left:20px;line-height:1.65;font-size:14px}.cn-steps code,.cn-url{word-break:break-all;font-size:13px}
+.cn-link{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line,rgba(127,127,127,.2))}.cn-btns{display:flex;gap:6px}
+.cn-add{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:10px}
+
+.bl-auto{display:flex;gap:12px;align-items:flex-start;margin:14px 0 4px;padding:12px;border:1px solid var(--line,rgba(127,127,127,.25));border-radius:14px;cursor:pointer}
+.bl-auto input{margin-top:3px;width:20px;height:20px;flex:none}.bl-auto span{display:flex;flex-direction:column;gap:3px}.bl-auto small{opacity:.75;line-height:1.4}
+
+/* the printable pages are always black on white, so colours must work on white */
+#pack .wk-cell{background:#f6f7f4;border-color:#e4e6df}#pack .wk .in,#pack .wk-cell .in{color:#17692f}#pack .wk .out,#pack .wk-cell .out{color:#B8431F}
+#pack .wk-chg.up{color:#17692f}#pack .wk-chg.down{color:#B8431F}#pack .wk-ok{color:#17692f}#pack .wk-eyebrow{color:#555;opacity:1}
+.cn-sec .field{margin-top:12px}.cn-sec .btn{margin-top:12px}.cn-sec details.how{margin-top:12px}
+
+/* printable-page toolbar: wraps on phones instead of squeezing the buttons */
+.pk-bar{flex-wrap:wrap;gap:8px}.pk-bar>span{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-left:auto}.pk-bar .btn{white-space:nowrap}

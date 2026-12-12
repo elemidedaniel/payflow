@@ -1,0 +1,5 @@
+version: 2
+secret:
+  # The tests contain obviously fake keys and passwords (sk_test_abcdefghij1234 and similar). None are real.
+  ignored_paths:
+    - "tests/**"

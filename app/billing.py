@@ -134,13 +134,14 @@ def _paystack(method: str, path: str, body: dict | None = None) -> dict:
         raise BusinessError("Could not reach Paystack. Please try again in a moment.", "paystack", 502) from e
 
 
-def checkout(db: Session, slug: str, plan_id: str, email: str) -> str:
+def checkout(db: Session, slug: str, plan_id: str, email: str, auto: bool = False) -> str:
     plan = next((p for p in plans() if p["id"] == plan_id), None)
     if not plan:
         raise BusinessError("Choose a plan.")
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email or "") or len(email) > 120:
         raise BusinessError("Enter a valid email address. Paystack sends your receipt there.")
     _put(db, "billing.email", email.strip())
+    _put(db, "billing.auto", "1" if auto else "0")
     ref = f"pf-{slug}-{secrets.token_hex(6)}"
     res = _paystack("POST", "/transaction/initialize", {"email": email.strip(), "amount": plan["amount_kobo"], "currency": "NGN", "reference": ref,
                                                           "callback_url": f"https://{slug}.{tenancy.base_domain()}/", "metadata": {"slug": slug, "plan": plan["id"]}})
@@ -164,6 +165,7 @@ def confirm(db: Session, reference: str, slug: str) -> dict:
     if not plan:
         raise BusinessError("That payment amount does not match a plan, so it was not applied. Please contact support with reference " + reference, "amount", 400)
     fresh = _extend(db, reference, plan["amount_kobo"], plan["months"], 0, "paystack", (d.get("customer") or {}).get("email", ""))
+    _remember_card(db, d, plan["id"])
     return {"applied": fresh, **state(db)}
 
 
@@ -191,3 +193,80 @@ def verify_signature(raw: bytes, headers) -> bool:
     if old and key:
         return hmac.compare_digest(hmac.new(key.encode(), raw, hashlib.sha512).hexdigest(), old)
     return False
+
+
+# ---------- automatic renewal (opt-in) ----------
+MAX_RENEW_FAILS = 3
+
+
+def _remember_card(db: Session, verify_data: dict, plan_id: str) -> None:
+    """Keep Paystack's reusable card token (never the card itself) so a renewal can be charged if the owner chose that."""
+    a = verify_data.get("authorization") or {}
+    _put(db, "billing.plan", plan_id)
+    if a.get("reusable") and a.get("authorization_code"):
+        _put(db, "billing.auth_code", str(a["authorization_code"])[:80])
+        _put(db, "billing.auth_card", f"{str(a.get('card_type', 'Card')).strip()[:12]} ····{str(a.get('last4', ''))[:4]}")
+        _put(db, "billing.auth_email", ((verify_data.get("customer") or {}).get("email") or _get(db, "billing.email"))[:120])
+        _put(db, "billing.renew_fails", "0")
+
+
+def auto_state(db: Session) -> dict:
+    return {"on": _get(db, "billing.auto") == "1", "card": _get(db, "billing.auth_card") or None, "failed": int(_get(db, "billing.renew_fails") or 0) >= MAX_RENEW_FAILS,
+            "has_card": bool(_get(db, "billing.auth_code"))}
+
+
+def set_auto(db: Session, on: bool) -> dict:
+    _put(db, "billing.auto", "1" if on else "0")
+    if not on:  # turning it off also forgets the saved card
+        for k in ("billing.auth_code", "billing.auth_card", "billing.auth_email"):
+            db.query(Setting).filter(Setting.key == k).delete()
+    else:
+        _put(db, "billing.renew_fails", "0")
+    return auto_state(db)
+
+
+def renew_due(db: Session, slug: str) -> str:
+    """Charge the saved card when the plan ends tomorrow or has just ended. At most one try per day, and it stops after 3 failures."""
+    if not enabled() or _get(db, "billing.auto") != "1" or not _get(db, "billing.auth_code"):
+        return "off"
+    st = state(db)
+    if st["status"] == "trial" or st["days_left"] > 1:
+        return "not due"
+    fails = int(_get(db, "billing.renew_fails") or 0)
+    today = clock.today().isoformat()
+    if fails >= MAX_RENEW_FAILS or _get(db, "billing.renew_tried") == today:
+        return "paused" if fails >= MAX_RENEW_FAILS else "already tried"
+    _put(db, "billing.renew_tried", today)
+    plan = next((p for p in plans() if p["id"] == (_get(db, "billing.plan") or "monthly")), None) or plans()[0]
+    ref = f"pf-{slug}-{secrets.token_hex(6)}"
+    try:
+        res = _paystack("POST", "/transaction/charge_authorization", {"authorization_code": _get(db, "billing.auth_code"), "email": _get(db, "billing.auth_email") or _get(db, "billing.email"),
+                                                                      "amount": plan["amount_kobo"], "currency": "NGN", "reference": ref, "metadata": {"slug": slug, "plan": plan["id"], "renewal": True}})
+        if (res.get("data") or {}).get("status") != "success":
+            raise BusinessError("declined", "declined", 402)
+        confirm(db, ref, slug)  # still verified with Paystack before anything is extended
+        _put(db, "billing.renew_fails", "0")
+        return "renewed"
+    except BusinessError:
+        _put(db, "billing.renew_fails", str(fails + 1))
+        return "failed"
+
+
+# ---------- our own receipts / tax invoices ----------
+def _operator() -> dict:
+    return {"name": os.getenv("PAYFLOW_OPERATOR_NAME", "PayFlow"), "address": os.getenv("PAYFLOW_OPERATOR_ADDRESS", ""), "tin": os.getenv("PAYFLOW_OPERATOR_TIN", ""),
+            "vat_pct": float(os.getenv("PAYFLOW_VAT_PCT", "0") or 0)}
+
+
+def receipt(p: BillingPayment, business: str) -> dict:
+    op = _operator()
+    vat = round(p.amount_kobo * op["vat_pct"] / (100 + op["vat_pct"])) if op["vat_pct"] > 0 else 0
+    return {"id": p.id, "number": f"PF-{p.created_at.year}-{p.id:05d}", "date": p.created_at.date().isoformat(), "business": business, "amount_kobo": p.amount_kobo, "vat_kobo": vat,
+            "net_kobo": p.amount_kobo - vat, "vat_pct": op["vat_pct"], "months": p.months, "paid_until": p.paid_until.isoformat() if p.paid_until else None, "reference": p.reference,
+            "email": p.email, "operator": op, "title": "Tax invoice" if (op["tin"] and op["vat_pct"] > 0) else "Receipt",
+            "note": "Receipt for your PayFlow subscription. Paystack also emails you its own receipt."}
+
+
+def receipts(db: Session, business: str) -> list[dict]:
+    rows = db.scalars(select(BillingPayment).where(BillingPayment.amount_kobo > 0).order_by(BillingPayment.id.desc()).limit(50))
+    return [receipt(p, business) for p in rows]

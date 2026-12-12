@@ -70,6 +70,7 @@ def status(request: Request, db: Session = Depends(get_db)):
     if getattr(request.state, "root", False):
         return {"root": True, "multi": True, "base_domain": tenancy.base_domain(), "needs_setup": False, "business": "", "demo": False, "type_icon": "🏪"}
     return {"multi": tenancy.multi(), "base_domain": tenancy.base_domain(), "needs_setup": (db.scalar(select(func.count(User.id))) or 0) == 0, "business": setting(db, "business"), "demo": os.getenv("PAYFLOW_DEMO") == "1",
+            "mail": __import__("app.mailer", fromlist=["x"]).configured(),
             "type_icon": (btypes.get(setting(db, "business_type", "other")) or btypes.BY_KEY["other"])["icon"]}
 
 
@@ -1126,6 +1127,8 @@ def billing_state(user: User = Depends(security.current_user), db: Session = Dep
     s = _billing.state(db)
     if user.role != "owner":
         s = {k: s[k] for k in ("enabled", "status", "days_left") if k in s}
+    elif s.get("enabled"):
+        s["auto"] = _billing.auto_state(db)
     db.commit()
     return s
 
@@ -1133,13 +1136,14 @@ def billing_state(user: User = Depends(security.current_user), db: Session = Dep
 class CheckoutIn(BaseModel):
     plan: str = Field(max_length=20)
     email: str = Field(max_length=120)
+    auto: bool = False
 
 
 @router.post("/billing/checkout")
 def billing_checkout(body: CheckoutIn, request: Request, user: User = Depends(_owner), db: Session = Depends(get_db)):
     if not _billing.enabled():
         raise BusinessError("Billing is not used on this site.", "billing_off", 404)
-    url = _billing.checkout(db, request.state.tenant, body.plan, body.email)
+    url = _billing.checkout(db, request.state.tenant, body.plan, body.email, body.auto)
     return {"url": url}
 
 

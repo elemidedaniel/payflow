@@ -228,3 +228,23 @@ class BillingPayment(Base):
     email: Mapped[str] = mapped_column(String(120), default="")
     paid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+
+
+class PayLink(Base):
+    """A private web address a customer can open to pay one invoice online."""
+    __tablename__ = "pay_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), unique=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+
+
+class OnlinePayment(Base):
+    """A customer's online payment that was recorded. The reference is unique, so a repeat can never count twice."""
+    __tablename__ = "online_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reference: Mapped[str] = mapped_column(String(80), unique=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"))
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    payer_email: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)

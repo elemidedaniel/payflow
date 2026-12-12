@@ -20,6 +20,9 @@ const items = async () => {
   if (PF.can('users') && PF._st?.multi) L.push({ g: 'Go', label: 'Billing and plan', run: () => { location.hash = '#/billing'; } });
   L.push({ g: 'Go', label: 'Your assistant', run: () => { location.hash = '#/assistant'; } });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Chase late payments', run: () => PF.acts.chase() });
+  if (PF.can('read')) L.push({ g: 'Do', label: 'Weekly report card', run: () => PF.acts.weekly() });
+  if (PF.can('write') || PF.can('till')) L.push({ g: 'Do', label: 'Connections: WhatsApp, bank feed, online payments', run: () => PF.acts.connections() });
+  if (PF.can('till') && !PF.can('write')) L.push({ g: 'Do', label: 'Sell from stock', run: () => PF.acts['till-stock']() });
   L.push({ g: 'Do', label: 'Month-end pack for my accountant', run: () => PF.acts.pack() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Check my books against the bank', run: () => PF.acts.reconcile() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Import a bank statement', run: () => PF.acts.import() });

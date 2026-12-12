@@ -250,7 +250,7 @@ PF.routes.reports = async r => {
     <div class="card"><div class="card-head"><h3>Last 6 months</h3><span class="xs muted"><b style="color:var(--lime)">■</b> earned &nbsp;<b style="color:var(--coral)">■</b> spent</span></div>${PF.bars(tr.map(t => ({ label: t.label, a: t.income_kobo, b: t.cost_kobo })))}</div>
     ${p.owner_took_kobo || p.owner_added_kobo ? `<div class="card"><h3 style="margin-bottom:6px">Your own money</h3><div class="kv"><span>You took out</span><b class="num">${fmt(p.owner_took_kobo)}</b></div><div class="kv"><span>You put in</span><b class="num">${fmt(p.owner_added_kobo)}</b></div><p class="fine" style="text-align:left">Kept apart from costs so your profit stays honest.</p></div>` : ''}
     <div class="grid2"><button class="btn" data-act="share-card" data-m="${month}">📸 Share month</button><a class="btn ghost" href="/api/export/transactions.csv?month=${month}" download>⬇ Download CSV</a></div>
-    <button class="btn ghost block" style="margin-top:10px" data-act="pack" data-m="${month}">🧾 Month-end pack for your accountant</button>
+    <div class="grid2" style="margin-top:10px"><button class="btn ghost" data-act="weekly">📅 Weekly report</button><button class="btn ghost" data-act="pack" data-m="${month}">🧾 Month-end pack</button></div>
     <p class="fine">The CSV opens in Excel and goes straight to your accountant.</p>`;
 };
 
@@ -260,6 +260,7 @@ PF.routes.till = async () => {
   return `<div class="top"><div class="hello"><small>${greet()},</small><b>${esc(first(PF.state.me.name))}</b></div><button data-act="settings">${PF.avatar(PF.state.me.name, 42)}</button></div>
     <div class="hero"><div class="lab">Sold today</div><div class="amt num">${fmt(t.total_kobo)}</div><div class="sub">${t.count} sale${t.count === 1 ? '' : 's'} recorded by you</div></div>
     <button class="btn block" style="margin-bottom:14px;padding:18px;font-size:17px" data-act="add" data-type="sold">+ New sale</button>
+    <button class="btn ghost block" style="margin:-4px 0 14px;padding:14px;font-size:15px" data-act="till-stock">📦 Sell from stock</button>
     <div class="card"><div class="card-head"><h3>Today</h3><button class="link" data-act="close-day">Close the day</button></div>${t.items.length ? t.items.map(x => `<div class="row"><div class="bub in">${x.icon}</div><div><div class="t">${esc(x.category)}</div><div class="s">${esc(x.account)}${x.note ? ' · ' + esc(x.note) : ''}</div></div><div class="a num in">+${fmt(x.amount_kobo)}</div></div>`).join('') : PF.empty('🛒', 'No sales yet today', 'Tap New sale after each customer pays.')}</div>`;
 };
 
@@ -271,12 +272,14 @@ PF.acts.settings = async () => {
     <div class="card" style="display:flex;gap:12px;align-items:center"><div class="bub" style="width:52px;height:52px;font-size:26px">${bt.icon}</div><div style="min-width:0"><b style="font-size:16px">${esc(biz())}</b><div class="muted sm">${esc(bt.label)}</div></div>${PF.can('users') ? '<button class="link" style="margin-left:auto" data-act="edit-biz">Edit</button>' : ''}</div>
     <div class="card" style="display:flex;gap:12px;align-items:center">${PF.avatar(me.name, 48)}<div><b>${esc(me.name)}</b><div class="muted sm" style="text-transform:capitalize">${me.role} · ${esc(me.username)}</div></div><button class="link" style="margin-left:auto" data-act="chg-pw">Change password</button></div>
     <div class="card"><h3 style="margin-bottom:10px">Look</h3><div class="seg" style="margin:0">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div></div>
+    ${PF.langPicker ? PF.langPicker() : ''}
     ${PF.can('read') ? `<div class="card"><div class="card-head"><h3>Where your money is</h3>${PF.can('write') ? '<button class="link" data-act="new-account">+ Add</button>' : ''}</div>${meta.accounts.filter(a => a.active).map(a => `<div class="kv"><span>${esc(a.name)}</span><b class="num">${fmt(a.balance_kobo || 0)}</b></div>`).join('')}</div>` : ''}
     ${PF.can('write') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="cats">🏷️ Categories (${meta.categories.filter(c => c.active && c.kind !== 'owner').length})</button>` : ''}
     ${PF.can('read') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="recurring">🔁 Repeating costs</button>` : ''}
     ${PF.can('write') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="import">🏦 Import a bank statement</button>` : ''}
     ${PF.can('users') ? `<a class="btn ghost block" style="margin-bottom:10px" href="/api/backup" download>💾 Back up my data</a>` : ''}
     ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="vat">🧮 VAT estimate</button><button class="btn ghost block" style="margin-bottom:10px" data-act="audit">📜 Activity log</button><button class="btn ghost block" style="margin-bottom:10px" data-act="twofa">🔐 Two-step sign-in</button>` : ''}
+    ${PF.can('write') || PF.can('till') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="connections">🔌 Connections: WhatsApp, bank, payments</button>` : ''}
     ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="team">👥 Team and access</button>` : ''}
     <button class="btn line block" data-act="logout">Sign out</button><p class="fine">PayFlow · your books stay on your own computer</p>`);
 };

@@ -119,3 +119,15 @@ Automated checks do not catch everything; try the app with a screen reader and k
 - `python -m app.cli daily` runs every business's daily assistant check: it prepares the morning note, late-payer reminders and entries to sort. It **only prepares**: nothing is sent, and a person still approves everything.
 - On the hosted setup a new `daily` service in `docker-compose.yml` does this automatically (it looks every 3 hours; each business is processed once per day, and businesses whose plan has lapsed are skipped). One business failing never stops the others.
 - On a single-business install, run it from cron if you like (for example `0 6 * * * cd ~/Documents/ai/payflow && .venv/bin/python -m app.cli daily`), or just open the assistant: it still checks on first open each day.
+
+## v18: Everything on the wish list
+- **Sell from stock on the till**: cashiers tap "Sell from stock", search, tap a product, record the sale. They never see cost or profit.
+- **Weekly report card**: Reports > Weekly report. Money in/out, profit vs last week, cash, who owes you, what needs you. Print/PDF, WhatsApp or email.
+- **Email**: invoices and the report card (needs the SMTP settings; 30 a day per business).
+- **Customers pay online**: "Payment link" on an invoice; the customer pays on Paystack with the business's own key; PayFlow records it once.
+- **WhatsApp entry**: message "Sold 3 bags of rice to Ade, 150k", reply YES to save. Linked numbers only.
+- **Live bank feed (Mono)**: connect a bank, pull the latest, review like an uploaded statement.
+- **Automatic renewal + receipts / tax invoices** for subscriptions.
+- **Operator console** at /operator.
+- **Languages**: Pidgin, Yorùbá, Hausa and Igbo for the main screens. First drafts: please have a native speaker check them.
+- Nothing from outside (Paystack, WhatsApp, Mono, email) could be reached while building this, so those parts are tested with simulated replies. See DEPLOY.md for the test-first steps.

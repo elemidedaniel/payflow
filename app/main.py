@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
+from .routes18 import router as router18
 from . import migrate
 from .backup import daily_backup
 from .db import Base, engine
@@ -35,6 +36,15 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": f"Please check {field}: {first.get('msg', 'invalid value')}.", "code": "invalid"}, status_code=422)
 
     app.include_router(router)
+    app.include_router(router18)
+
+    @app.get("/pay/{token}")
+    def pay_page(token: str):
+        return FileResponse(STATIC / "pay.html", headers={"cache-control": "no-cache"})
+
+    @app.get("/operator")
+    def operator_page():
+        return FileResponse(STATIC / "operator.html", headers={"cache-control": "no-cache"})
 
     @app.get("/_ask")
     def ask_certificate(domain: str = ""):

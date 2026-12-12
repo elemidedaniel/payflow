@@ -34,10 +34,10 @@ def test_one_failure_does_not_stop_the_rest(hosted, monkeypatch):
     signup(hosted(BASE), "daily-c"); signup(hosted(BASE), "daily-d")
     real = daily._one
     c_factory = tenancy.session_factory("daily-c")
-    def flaky(f):
+    def flaky(f, slug=""):
         if f is c_factory:
             raise RuntimeError("boom")
-        return real(f)
+        return real(f, slug)
     monkeypatch.setattr(daily, "_one", flaky)
     res = daily.run_all()
     assert res["daily-c"] == "failed" and res["daily-d"] in ("ran", "already done")
