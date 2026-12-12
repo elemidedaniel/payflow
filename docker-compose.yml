@@ -57,4 +57,16 @@ services:
     user: root
     command: ["sh", "-c", "while true; do python -m app.cli backup-all /backups; sleep 86400; done"]
 
+  daily:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PAYFLOW_DB_URL: postgresql://payflow:${POSTGRES_PASSWORD}@db/payflow
+      PAYFLOW_MULTI: "1"
+      PAYFLOW_BASE_DOMAIN: ${DOMAIN}
+    # Checks every 3 hours; each business is only processed once per day, so this is cheap and survives restarts.
+    command: ["sh", "-c", "while true; do python -m app.cli daily; sleep 10800; done"]
+
 volumes: {pgdata: {}, appdata: {}, caddydata: {}, caddyconfig: {}}

@@ -114,3 +114,8 @@ Automated checks do not catch everything; try the app with a screen reader and k
 - Owner screen "Billing and plan", a banner when the plan needs attention, and `python -m app.cli billing` / `billing-grant <address> <days>` for support.
 - Offline entries saved on a phone are kept (not discarded) while a business is paused.
 - Not tested against Paystack's live servers (they cannot be reached from where this was built): Paystack's answers are faked in the tests. Do the test-mode walk-through in DEPLOY.md before charging anyone.
+
+## v17: The daily round (assistant works without being opened)
+- `python -m app.cli daily` runs every business's daily assistant check: it prepares the morning note, late-payer reminders and entries to sort. It **only prepares**: nothing is sent, and a person still approves everything.
+- On the hosted setup a new `daily` service in `docker-compose.yml` does this automatically (it looks every 3 hours; each business is processed once per day, and businesses whose plan has lapsed are skipped). One business failing never stops the others.
+- On a single-business install, run it from cron if you like (for example `0 6 * * * cd ~/Documents/ai/payflow && .venv/bin/python -m app.cli daily`), or just open the assistant: it still checks on first open each day.

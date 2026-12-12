@@ -80,6 +80,10 @@ How it protects you and your customers:
 Not built yet: automatic renewal (each payment is one period, and the owner is reminded by a banner), your own receipts or tax invoices,
 refunds, or different prices for different businesses. Check what you must charge and report for tax before you go live.
 
+## The daily assistant round
+The `daily` service (already in `docker-compose.yml`) prepares each business's suggestions every day, so they are waiting when the owner opens the app.
+It sends nothing to anyone. Check it with `docker compose logs daily` or run it by hand: `docker compose exec app python -m app.cli daily`.
+
 ## Backups (do not skip)
 - Backups are saved nightly in `/srv/payflow/backups` and the newest 14 are kept.
 - **A backup on the same server is not enough.** Copy that folder somewhere else every day or week

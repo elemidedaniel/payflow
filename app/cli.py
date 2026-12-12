@@ -6,6 +6,7 @@
     python -m app.cli reset                  back up, then clear the books for a fresh start
     python -m app.cli billing                 hosted sites: every business with its plan status
     python -m app.cli billing-grant <business-address> <days>   add paid days by hand (for example after a bank transfer)
+    python -m app.cli daily                  run each business's daily assistant check now (prepares suggestions only; sends nothing)
     python -m app.cli backup-all [folder]    hosted sites: save every business (keeps the newest 14 of each)
 The practice business (data/demo.db) is never touched unless you started PayFlow in practice mode.
 """
@@ -55,6 +56,12 @@ def main(argv: list[str]) -> int:
         except Exception as e:
             print(getattr(e, "message", str(e)))
             return 1
+    if argv and argv[0] == "daily":
+        from . import daily
+        res = daily.run_all()
+        for name, what in res.items():
+            print(f"{name:32} {what}")
+        return 1 if "failed" in res.values() else 0
     if argv and argv[0] == "backup-all":
         try:
             files = backup.backup_all(Path(argv[1]).expanduser() if len(argv) > 1 else backup.default_dir())
