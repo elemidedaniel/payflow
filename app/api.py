@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .importer import safe_cell
 from . import briefing, stock, totp, advisor, intelligence, analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
 from .db import get_db
 from .errors import BusinessError
@@ -36,7 +37,7 @@ def put_setting(db: Session, key: str, value: str) -> None:
 
 
 def user_out(u: User) -> dict:
-    return {"id": u.id, "name": u.name, "username": u.username, "role": u.role, "active": u.active}
+    return {"id": u.id, "name": u.name, "username": u.username, "role": u.role, "active": u.active, "branch_id": u.branch_id}
 
 
 # ---------------- auth ----------------
@@ -394,6 +395,7 @@ class TxnIn(BaseModel):
     party_id: int | None = None
     note: str = Field("", max_length=200)
     to_account_id: int | None = None
+    branch_id: int | None = None
 
 
 @router.post("/txns")
@@ -405,7 +407,7 @@ def add_txn(body: TxnIn, user: User = Depends(need_any("write", "till")), db: Se
     if "write" not in security.CAPS[user.role] and (body.kind != "in" or (body.date and body.date != clock.today())):
         raise BusinessError("Cashiers can record today's sales only.", "forbidden", 403)
     t = ledger.add_txn(db, user, kind=body.kind, amount_kobo=body.amount_kobo, account_id=body.account_id, date_=body.date, category_id=body.category_id,
-                       party_id=body.party_id, note=body.note, to_account_id=body.to_account_id)
+                       party_id=body.party_id, note=body.note, to_account_id=body.to_account_id, branch_id=body.branch_id)
     if idem:
         db.add(Idempotency(key=idem[:64], txn_id=t.id, user_id=user.id))
     return {"id": t.id}
@@ -469,12 +471,13 @@ class InvoiceIn(BaseModel):
     category_id: int | None = None
     note: str = Field("", max_length=200)
     force: bool = False
+    branch_id: int | None = None
 
 
 @router.post("/invoices")
 def add_invoice(body: InvoiceIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
     inv = ledger.create_invoice(db, user, kind=body.kind, party_id=body.party_id, total_kobo=body.total_kobo, issue=body.issue_date, due=body.due_date,
-                                category_id=body.category_id, note=body.note, force=body.force)
+                                category_id=body.category_id, note=body.note, force=body.force, branch_id=body.branch_id)
     return {"id": inv.id, "number": inv.number}
 
 
@@ -534,11 +537,11 @@ def r_analytics(user: User = Depends(need("read")), db: Session = Depends(get_db
 
 
 @router.get("/reports/pnl")
-def r_pnl(month: str | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
+def r_pnl(month: str | None = None, branch: int | None = None, user: User = Depends(need("read")), db: Session = Depends(get_db)):
     s, e = reports.month_range(month)
-    p = reports.pnl(db, s, e)
+    p = reports.pnl(db, s, e, branch)
     ps = reports.add_months(s, -1)
-    p["prev"] = {k: v for k, v in reports.pnl(db, ps, reports.month_range(f"{ps.year}-{ps.month:02d}")[1]).items() if k.endswith("_kobo")}
+    p["prev"] = {k: v for k, v in reports.pnl(db, ps, reports.month_range(f"{ps.year}-{ps.month:02d}")[1], branch).items() if k.endswith("_kobo")}
     p["label"] = f"{reports.MONTHS[s.month - 1]} {s.year}"
     p["month"] = f"{s.year}-{s.month:02d}"
     return p
@@ -572,7 +575,7 @@ def export_csv(month: str | None = None, user: User = Depends(need("read")), db:
     invs = {i.id: i.number for i in db.scalars(select(Invoice))}
     for t in db.scalars(stmt):
         v = ledger.txn_view(t, cats, parties_, an)
-        w.writerow([v["date"], {"in": "Money in", "out": "Money out", "transfer": "Moved"}[t.kind], f"{t.amount_kobo / 100:.2f}", v["account"], v["category"], v["party"], invs.get(t.invoice_id, ""), t.note])
+        w.writerow([safe_cell(x) for x in (v["date"], {"in": "Money in", "out": "Money out", "transfer": "Moved"}[t.kind], f"{t.amount_kobo / 100:.2f}", v["account"], v["category"], v["party"], invs.get(t.invoice_id, ""), t.note)])
     return PlainTextResponse(buf.getvalue(), headers={"content-disposition": f"attachment; filename=payflow-{month or 'all'}.csv"}, media_type="text/csv")
 
 
@@ -904,24 +907,25 @@ class ProductIn(BaseModel):
     price_kobo: int = Field(0, ge=0)
     reorder_level: int = Field(0, ge=0)
     opening_qty: int = Field(0, ge=0)
+    barcode: str | None = Field(None, max_length=40)
 
 
 @router.get("/products")
 def products(user: User = Depends(need_any("read", "till")), db: Session = Depends(get_db)):
     d = stock.listing(db)
     if "read" not in security.CAPS[user.role]:     # the till sees what it can sell, not the costs and profit
-        d = {"items": [{k: i[k] for k in ("id", "name", "unit", "price_kobo", "qty", "status")} for i in d["items"]], "summary": {}}
+        d = {"items": [{k: i[k] for k in ("id", "name", "unit", "price_kobo", "qty", "status", "barcode")} for i in d["items"]], "summary": {}}
     return d
 
 
 @router.post("/products")
 def product_add(body: ProductIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
-    return {"id": stock.save(db, user, None, name=body.name, unit=body.unit, cost_kobo=body.cost_kobo, price_kobo=body.price_kobo, reorder_level=body.reorder_level, opening_qty=body.opening_qty).id}
+    return {"id": stock.save(db, user, None, name=body.name, unit=body.unit, cost_kobo=body.cost_kobo, price_kobo=body.price_kobo, reorder_level=body.reorder_level, opening_qty=body.opening_qty, barcode=body.barcode).id}
 
 
 @router.put("/products/{pid}")
 def product_edit(pid: int, body: ProductIn, user: User = Depends(need("write")), db: Session = Depends(get_db)):
-    stock.save(db, user, pid, name=body.name, unit=body.unit, cost_kobo=body.cost_kobo, price_kobo=body.price_kobo, reorder_level=body.reorder_level)
+    stock.save(db, user, pid, name=body.name, unit=body.unit, cost_kobo=body.cost_kobo, price_kobo=body.price_kobo, reorder_level=body.reorder_level, barcode=body.barcode)
     return {"ok": True}
 
 
@@ -976,6 +980,7 @@ _signups: dict[str, list] = {}
 
 class TenantIn(SetupIn):
     slug: str = Field(max_length=40)
+    agree: bool = False
 
 
 def _root_only(request: Request):
@@ -1000,6 +1005,8 @@ def tenant_check(slug: str, request: Request):
 def tenant_create(body: TenantIn, request: Request):
     from . import tenancy
     _root_only(request)
+    if not body.agree:
+        raise BusinessError("Please agree to the Terms of Use and Privacy Policy to create your business.", "agree_required", 422)
     ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
     now = clock.utcnow()
     recent = [t for t in _signups.get(ip, []) if now - t < _td(hours=1)]
@@ -1012,6 +1019,8 @@ def tenant_create(body: TenantIn, request: Request):
             owner = _setup_business(tdb, body)
             from . import billing as _billing
             _billing.start_trial(tdb)
+            from . import legal as _legal
+            put_setting(tdb, "terms.accepted", f"{_legal.VERSION}|{now.isoformat()}")
             token = _sec.token_urlsafe(24)
             put_setting(tdb, "enter_token", _hl.sha256(token.encode()).hexdigest() + "|" + (now + _td(minutes=15)).isoformat())
             tdb.commit()

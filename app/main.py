@@ -37,10 +37,24 @@ def create_app() -> FastAPI:
 
     app.include_router(router)
     app.include_router(router18)
+    from .routes19 import router as router19
+    app.include_router(router19)
 
     @app.get("/pay/{token}")
     def pay_page(token: str):
         return FileResponse(STATIC / "pay.html", headers={"cache-control": "no-cache"})
+
+    @app.get("/privacy")
+    def privacy_page():
+        from fastapi.responses import HTMLResponse
+        from . import legal
+        return HTMLResponse(legal.page("privacy"), headers={"cache-control": "no-cache"})
+
+    @app.get("/terms")
+    def terms_page():
+        from fastapi.responses import HTMLResponse
+        from . import legal
+        return HTMLResponse(legal.page("terms"), headers={"cache-control": "no-cache"})
 
     @app.get("/operator")
     def operator_page():
@@ -55,6 +69,13 @@ def create_app() -> FastAPI:
 
     @app.get("/healthz")
     def health():
+        from sqlalchemy import text as _t
+        from .db import engine as _e
+        try:
+            with _e.connect() as c:
+                c.execute(_t("select 1"))
+        except Exception:
+            return JSONResponse({"ok": False}, status_code=503)   # an outside uptime monitor sees this and alerts you
         return {"ok": True}
 
     @app.middleware("http")

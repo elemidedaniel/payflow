@@ -7,7 +7,12 @@
     python -m app.cli billing                 hosted sites: every business with its plan status
     python -m app.cli billing-grant <business-address> <days>   add paid days by hand (for example after a bank transfer)
     python -m app.cli daily                  run each business's daily assistant check now (prepares suggestions only; sends nothing)
-    python -m app.cli backup-all [folder]    hosted sites: save every business (keeps the newest 14 of each)
+    python -m app.cli backup-all [folder]    save every business (keeps the newest 14 of each); also uploads off-server if PAYFLOW_S3_BUCKET is set
+    python -m app.cli backup-key             make a new key for encrypting off-server backups (keep it somewhere safe and separate)
+    python -m app.cli offsite-list           list the backups stored off the server
+    python -m app.cli offsite-restore <key> <file>   download (and decrypt) one off-server backup to a file
+    python -m app.cli healthcheck [--alert]  check database, daily round, backups and disk; --alert tells you if something is wrong
+    python -m app.cli delete-business <business-address>   hosted: permanently delete one business (saves a last copy first)
 The practice business (data/demo.db) is never touched unless you started PayFlow in practice mode.
 """
 import sys
@@ -63,12 +68,76 @@ def main(argv: list[str]) -> int:
             print(f"{name:32} {what}")
         return 1 if "failed" in res.values() else 0
     if argv and argv[0] == "backup-all":
+        from . import offsite, ops
         try:
             files = backup.backup_all(Path(argv[1]).expanduser() if len(argv) > 1 else backup.default_dir())
         except (RuntimeError, FileNotFoundError) as e:
             print(e)
+            ops.mark("backup_fail", str(e)[:100])
+            ops.heartbeat(False)
             return 1
+        ops.mark("backup", f"{len(files)} file(s)")
         print(f"Saved {len(files)} backup file(s).")
+        if offsite.enabled():
+            r = offsite.upload_all(files)
+            print(f"Uploaded {r['uploaded']} file(s) off the server" + ("" if offsite.encrypting() else " (NOT encrypted: set PAYFLOW_BACKUP_KEY)") + ".")
+            if r["failed"]:
+                print("Upload failed for: " + "; ".join(r["failed"]))
+                ops.alert("PayFlow off-server backup failed", "; ".join(r["failed"]))
+                return 1
+            ops.mark("offsite", f"{r['uploaded']} file(s)")
+        ops.heartbeat(True)
+        return 0
+    if argv and argv[0] == "backup-key":
+        from . import offsite
+        print(offsite.generate_key())
+        print("Put this in .env as PAYFLOW_BACKUP_KEY and ALSO store a copy somewhere separate (a password manager). Without it the backups cannot be opened.", file=sys.stderr)
+        return 0
+    if argv and argv[0] in ("offsite-list", "offsite-restore"):
+        from . import offsite
+        if not offsite.enabled():
+            print("Off-server backups are not set up (PAYFLOW_S3_BUCKET).")
+            return 1
+        try:
+            if argv[0] == "offsite-list":
+                for r in offsite.latest()[:40]:
+                    print(f"{r['modified']:%Y-%m-%d %H:%M}  {r['size'] // 1024:>8} KB  {r['key']}")
+                return 0
+            if len(argv) < 3:
+                print("Usage: offsite-restore <key> <file>")
+                return 1
+            print(f"Saved to {offsite.download(argv[1], Path(argv[2]).expanduser())}")
+            return 0
+        except Exception as e:
+            print(f"Failed: {e}")
+            return 1
+    if argv and argv[0] == "healthcheck":
+        from . import ops
+        code, out = ops.run_check("--alert" in argv)
+        print(out)
+        return code
+    if argv and argv[0] == "delete-business":
+        from . import tenancy
+        if not tenancy.multi() or len(argv) < 2:
+            print("Usage (hosted sites only): delete-business <business-address>")
+            return 1
+        slug = argv[1].strip().lower()
+        if slug not in tenancy.all_slugs():
+            print("There is no business with that address.")
+            return 1
+        try:
+            keep = backup.default_dir() / f"deleted-{slug}-{backup.default_name().split('-', 1)[1]}"
+            keep = backup.make(keep, tenancy._url(slug)[0]) if not backup.is_postgres() else backup.make(keep.with_suffix(".dump"))
+            print(f"A last copy was saved to {keep}")
+        except Exception as e:
+            print(f"Could not save a last copy ({e}). Nothing was deleted.")
+            return 1
+        if input(f"This permanently deletes {slug} and all its books. Type the address again to confirm: ").strip().lower() != slug:
+            print("Cancelled. Nothing was deleted.")
+            return 1
+        tenancy.destroy(slug)
+        tenancy._engines.pop(slug, None)
+        print(f"{slug} was deleted. Old backups that contain it expire on their normal schedule.")
         return 0
     if argv and argv[0] in ("backup", "restore", "reset"):
         try:

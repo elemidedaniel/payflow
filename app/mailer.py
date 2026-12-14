@@ -81,3 +81,16 @@ def send(db: Session, to: str, subject: str, text: str, *, html: str | None = No
         row.value = str(n + 1)
     else:
         db.add(Setting(key=key, value="1"))
+
+
+def send_system(to: str, subject: str, text: str) -> None:
+    """A message from the person running PayFlow to themselves (alerts). Not counted against any business's daily limit."""
+    if not configured():
+        raise RuntimeError("email is not configured")
+    if not valid(to):
+        raise ValueError("alert address is not valid")
+    msg = EmailMessage()
+    msg["From"] = formataddr(("PayFlow alerts", os.environ["PAYFLOW_SMTP_FROM"]))
+    msg["To"], msg["Subject"] = to.strip(), subject[:150]
+    msg.set_content(text)
+    _deliver(msg)

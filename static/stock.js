@@ -41,12 +41,13 @@ PF.acts['prod-edit'] = el => {
     <label class="field"><span>Name</span><input class="inp" id="pe-name" value="${esc(p.name || '')}" placeholder="e.g. Indomie carton" maxlength="80"></label>
     <div class="grid2"><label class="field"><span>Cost each (₦)</span><input class="inp" id="pe-cost" inputmode="decimal" value="${p.cost_kobo ? p.cost_kobo / 100 : ''}" placeholder="what you pay"></label><label class="field"><span>Price each (₦)</span><input class="inp" id="pe-price" inputmode="decimal" value="${p.price_kobo ? p.price_kobo / 100 : ''}" placeholder="what you charge"></label></div>
     <div class="grid2"><label class="field"><span>Counted in</span><input class="inp" id="pe-unit" value="${esc(p.unit || 'pcs')}" maxlength="16" placeholder="pcs, bag, kg"></label><label class="field"><span>Warn me at</span><input class="inp" id="pe-low" inputmode="numeric" value="${p.reorder_level || ''}" placeholder="e.g. 5 left"></label></div>
+    <label class="field"><span>Barcode (optional)</span><span style="display:flex;gap:8px"><input class="inp" id="pe-bar" value="${esc(p.barcode || '')}" maxlength="40" inputmode="numeric" placeholder="scan or type" style="flex:1"><button type="button" class="btn ghost sm" data-act="bc-field">📷 Scan</button></span></label>
     ${p.id ? '' : '<label class="field"><span>How many do you have now?</span><input class="inp" id="pe-open" inputmode="numeric" placeholder="0"></label>'}
     <div class="err" id="pe-err"></div><button class="btn block" data-act="prod-save">Save</button>${p.id ? '<button class="btn danger block" style="margin-top:10px" data-act="prod-del">Remove product</button>' : ''}`);
 };
 PF.acts['prod-save'] = async () => {
   const v = id => document.getElementById(id)?.value, p = PF._pe;
-  const body = { name: v('pe-name'), unit: v('pe-unit'), cost_kobo: PF.kobo(v('pe-cost') || 0), price_kobo: PF.kobo(v('pe-price') || 0), reorder_level: parseInt(v('pe-low')) || 0, opening_qty: parseInt(v('pe-open')) || 0 };
+  const body = { name: v('pe-name'), unit: v('pe-unit'), cost_kobo: PF.kobo(v('pe-cost') || 0), price_kobo: PF.kobo(v('pe-price') || 0), reorder_level: parseInt(v('pe-low')) || 0, opening_qty: parseInt(v('pe-open')) || 0, barcode: (v('pe-bar') || '').trim() || null };
   try { if (p.id) await PF.put('/api/products/' + p.id, body); else await PF.post('/api/products', body); PF.closeSheet(); PF.toast('Saved'); PF.render(); } catch (e) { document.getElementById('pe-err').textContent = e.message; }
 };
 PF.acts['prod-del'] = async () => { try { await PF.del('/api/products/' + PF._pe.id); PF.closeSheet(); PF.toast('Removed. Past sales stay in your books.'); PF.render(); } catch (e) { PF.toast(e.message, { bad: true }); } };

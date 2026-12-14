@@ -124,6 +124,43 @@ It sends nothing to anyone. Check it with `docker compose logs daily` or run it 
   ```
 - Back up right before every update: `docker compose run --rm backup python -m app.cli backup-all /backups`
 
+## Off-server, encrypted backups
+A backup on the same server is lost if the server is lost, so PayFlow can also copy every business to any S3-compatible storage
+(Backblaze B2, Cloudflare R2, Wasabi, AWS S3 and others). Set these in `.env`; leave `PAYFLOW_S3_BUCKET` empty to keep backups on the server only.
+```
+PAYFLOW_S3_BUCKET=my-payflow-backups
+PAYFLOW_S3_ENDPOINT=https://s3.example.com      # empty for AWS itself
+PAYFLOW_S3_REGION=auto
+AWS_ACCESS_KEY_ID=...        # a key that can ONLY read and write that one bucket
+AWS_SECRET_ACCESS_KEY=...
+PAYFLOW_BACKUP_KEY=          # make one with: docker compose run --rm backup python -m app.cli backup-key
+PAYFLOW_OFFSITE_KEEP=30      # newest copies kept per business
+```
+- With `PAYFLOW_BACKUP_KEY` set, each file is compressed and **encrypted before it leaves the server**, so the storage company cannot read it.
+- **Keep that key in a password manager, not only on the server.** Without it an encrypted backup cannot be opened. PayFlow cannot recover it.
+- Use a key that is allowed to touch only that bucket. If the server is ever broken into, that is all the attacker gets.
+- List copies: `docker compose exec app python -m app.cli offsite-list`
+- Restore one: `docker compose exec app python -m app.cli offsite-restore <name from the list> /tmp/restored.db`
+- **Do a restore drill once** (restore into a scratch folder and open it) before you trust this.
+
+## Monitoring and alerts
+- `/healthz` answers 200 when the database is reachable and 503 when it is not. Point a free uptime checker (UptimeRobot, Better Stack) at `https://yourdomain.com/healthz`.
+- `python -m app.cli healthcheck` checks the database and migrations, that the daily round and backups ran recently, off-server backups, and free disk space. It exits with 1 if something is critical.
+- **Dead man's switch:** set `PAYFLOW_BACKUP_HEARTBEAT_URL` to a Healthchecks.io (or similar) ping address. The backup job pings it after each good run, so you are told when backups simply stop, even if the whole server is down.
+- **Alerts to you:** set `PAYFLOW_ALERT_EMAIL` (needs the SMTP settings above) and/or `PAYFLOW_ALERT_WEBHOOK` (an https address, for example a Slack or Discord webhook). The same problem is alerted at most once every 12 hours.
+- The operator console (`/operator`) shows the same checks under "System health".
+
+## Terms and Privacy pages (draft, needs a lawyer)
+PayFlow serves `/terms` and `/privacy`, and new businesses must tick that they accept them. **These are draft templates, not legal advice.**
+Have a Nigerian lawyer review them (data protection under the NDPA 2023, your refund and liability terms, and your sub-processors).
+Set who you are in `.env`: `PAYFLOW_LEGAL_NAME`, `PAYFLOW_LEGAL_EMAIL`, `PAYFLOW_LEGAL_ADDRESS`, optionally `PAYFLOW_PRODUCT_NAME`.
+The pages show a "draft" banner until you set `PAYFLOW_LEGAL_REVIEWED=1`. Do that only after the review.
+
+## Receipt photos
+"Scan a receipt" sends the photo to Groq's vision model using the business's own Groq key, then shows a draft for the owner to check.
+Nothing is saved until the owner taps Save, and the photo is never stored. It also uses part of the business's daily AI allowance.
+The default model is `qwen/qwen3.8-27b`. Groq changes its model list, so if scanning starts to fail, check Groq's vision docs and set `PAYFLOW_VISION_MODEL` to a current model.
+
 ## Updating PayFlow
 1. Run the backup command above.
 2. Replace the PayFlow files with the new version (keep `.env` and `backups/`).
@@ -137,7 +174,9 @@ If this server is only for one business, remove `PAYFLOW_MULTI` and `PAYFLOW_BAS
 - [ ] SSH uses a key, not just a password (and root login is off if you can manage it).
 - [ ] Only ports 22, 80 and 443 are open.
 - [ ] `POSTGRES_PASSWORD` is long and random, and `.env` is not shared.
-- [ ] Backups are copied off the server and one restore was tested.
+- [ ] Backups are copied off the server (S3 settings above), the backup key is saved outside the server, and one restore was tested.
+- [ ] An uptime checker watches `/healthz` and the heartbeat URL is set.
+- [ ] A lawyer has reviewed the Terms and Privacy pages.
 - [ ] You set `PAYFLOW_SECURE_COOKIES` (the compose file already does).
 
 ## Honest limits

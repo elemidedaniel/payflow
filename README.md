@@ -131,3 +131,17 @@ Automated checks do not catch everything; try the app with a screen reader and k
 - **Operator console** at /operator.
 - **Languages**: Pidgin, Yorùbá, Hausa and Igbo for the main screens. First drafts: please have a native speaker check them.
 - Nothing from outside (Paystack, WhatsApp, Mono, email) could be reached while building this, so those parts are tested with simulated replies. See DEPLOY.md for the test-first steps.
+
+### Trying the operator console on your computer
+The operator console only exists on the hosted (multi-business) site, so it will say "not turned on" on `./start.sh` or `./start-demo.sh`.
+Put `PAYFLOW_OPERATOR_PASSWORD=<12+ characters>` in `.env`, run `./start-hosted.sh`, and open http://localhost:8002/operator.
+
+
+## v19: import, statements, receipts, branches, payroll, backups
+- **Import** (Settings > Import, or Ctrl/Cmd+K): customers, suppliers and products from Excel (.xlsx), CSV or a pasted table. You check a preview first, and amounts owed become opening balances that are never counted as income.
+- **Statements:** open a customer or supplier, tap "Statement of account". Print or save as PDF, send on WhatsApp, or email it.
+- **Barcodes:** add a barcode to a product, then scan it from "Sell from stock" (camera where the phone supports it, otherwise type it or use a USB scanner).
+- **Scan a receipt:** photo to a draft cost that you check and save.
+- **Branches:** tag entries to a shop or site, tie a person to one branch, and compare branches in Reports.
+- **Staff and payroll (owner only):** salaries, advances, a monthly payroll run and printable payslips.
+- **Hosted sites:** off-server encrypted backups, health checks and alerts, and draft Terms and Privacy pages. See DEPLOY.md.

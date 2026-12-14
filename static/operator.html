@@ -19,6 +19,7 @@
 .op table{width:100%;border-collapse:collapse;font-size:14px}.op th,.op td{padding:11px 12px;text-align:left;white-space:nowrap;border-top:1px solid var(--line,rgba(127,127,127,.18))}
 .op th{font-size:12px;opacity:.75;font-weight:600;border-top:0;position:sticky;top:0;background:var(--bg)}.op td.r,.op th.r{text-align:right}
 .op .st{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;border:1px solid currentColor}.st-trial{color:#0A6F88}.st-active{color:#17692f}.st-grace{color:#7D5900}.st-locked{color:#B8431F}
+.op-health{border:1px solid var(--line,rgba(127,127,127,.25));border-radius:16px;padding:6px 14px;margin-bottom:16px}.op-h{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line,rgba(127,127,127,.18));font-size:14px}.op-h:first-child{border-top:0}.op-h b{min-width:150px}.op-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;transform:translateY(1px)}.op-dot.ok{background:#2E9E57}.op-dot.warn{background:#D9A400}.op-dot.crit{background:#D2452A}.op-sum{font-size:13px;opacity:.8;padding:8px 0}
 .op-login{max-width:380px;margin:12vh auto}.op-note{font-size:12px;opacity:.7;margin-top:18px;line-height:1.5}
 </style>
 </head>
@@ -40,6 +41,7 @@ const draw = () => {
   const rows = data.items.filter(r => (f === 'all' || r.status === f) && (!q || (r.name + ' ' + r.slug).toLowerCase().includes(q)));
   const by = s => data.by_status[s] || 0;
   app.innerHTML = `<div class="op-top"><h1>Businesses</h1><button class="btn sm ghost" id="out">Sign out</button></div>
+  ${(health ? `<div class="op-health" role="region" aria-label="System health"><div class="op-sum"><b>System health:</b> ${health.overall === 'ok' ? 'all good' : health.overall === 'warn' ? 'needs a look' : 'needs attention now'}</div>${health.checks.map(c => `<div class="op-h"><span class="op-dot ${c.level}" role="img" aria-label="${c.level === 'ok' ? 'OK' : c.level === 'warn' ? 'Warning' : 'Problem'}"></span><b>${esc(c.name)}</b><span>${esc(c.detail)}</span></div>`).join('')}</div>` : '')}
   <div class="op-stats"><div class="op-stat"><span>Businesses</span><b>${data.count}</b></div><div class="op-stat"><span>Paid</span><b>${by('active')}</b></div><div class="op-stat"><span>On trial</span><b>${by('trial')}</b></div><div class="op-stat"><span>Overdue</span><b>${by('grace')}</b></div><div class="op-stat"><span>Paused</span><b>${by('locked')}</b></div><div class="op-stat"><span>Paid to you, all time</span><b>${money(data.paid_total_kobo)}</b></div></div>
   <div class="op-tools"><input class="inp" id="q" placeholder="Search by name or address" value="${esc(q)}" aria-label="Search"><select class="inp" id="f" style="max-width:180px" aria-label="Filter">${[['all', 'All'], ['trial', 'Trial'], ['active', 'Paid'], ['grace', 'Overdue'], ['locked', 'Paused']].map(([k, l]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
   <div class="op-wrap"><table><thead><tr><th>Business</th><th>Plan</th><th>Ends</th><th class="r">People</th><th class="r">Entries</th><th>Last entry</th><th>Signed up</th><th>Auto</th><th></th></tr></thead><tbody>
@@ -52,7 +54,8 @@ const draw = () => {
     const d = prompt('How many days should ' + b.dataset.slug + ' get? (for example 30 after a bank transfer)', '30'); if (!d) return; const n = parseInt(d, 10); if (!(n > 0 && n <= 3660)) return alert('Enter a number of days between 1 and 3660.');
     try { const r = await api('/api/operator/grant', { slug: b.dataset.slug, days: n }); alert('Done. Paid until ' + r.paid_until + '.'); load(); } catch (e) { alert(e.message); } });
 };
-const load = async () => { try { data = await api('/api/operator/businesses'); draw(); } catch (e) { login(e.status === 401 ? '' : e.message); } };
+let health = null;
+const load = async () => { try { data = await api('/api/operator/businesses'); health = await api('/api/operator/health').catch(() => null); draw(); } catch (e) { login(e.status === 401 ? '' : e.message); } };
 load();
 })();
 </script>

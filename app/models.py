@@ -16,6 +16,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(40), unique=True)
     pw_hash: Mapped[str] = mapped_column(String(300))
     role: Mapped[str] = mapped_column(String(12))            # owner, manager, cashier, accountant
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # a person can be tied to one branch; their entries are stamped with it
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
 
@@ -75,6 +76,8 @@ class Invoice(Base):
     due_date: Mapped[date] = mapped_column(Date)
     total_kobo: Mapped[int] = mapped_column(Integer)
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
+    opening: Mapped[bool] = mapped_column(Boolean, default=False)           # a balance carried over from before PayFlow: not income or cost
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
@@ -94,6 +97,7 @@ class Txn(Base):
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     party_id: Mapped[int | None] = mapped_column(ForeignKey("parties.id"), nullable=True)
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"), nullable=True)
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
@@ -179,6 +183,7 @@ class Product(Base):
     cost_kobo: Mapped[int] = mapped_column(Integer, default=0)
     price_kobo: Mapped[int] = mapped_column(Integer, default=0)
     reorder_level: Mapped[int] = mapped_column(Integer, default=0)
+    barcode: Mapped[str] = mapped_column(String(40), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
 
@@ -248,3 +253,46 @@ class OnlinePayment(Base):
     amount_kobo: Mapped[int] = mapped_column(Integer)
     payer_email: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.utcnow)
+
+
+
+class Branch(Base):
+    __tablename__ = "branches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Staff(Base):
+    __tablename__ = "staff"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    phone: Mapped[str] = mapped_column(String(30), default="")
+    title: Mapped[str] = mapped_column(String(60), default="")
+    salary_kobo: Mapped[int] = mapped_column(Integer, default=0)            # per month
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class StaffAdvance(Base):
+    __tablename__ = "staff_advances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("staff.id"))
+    date: Mapped[date] = mapped_column(Date)
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    txn_id: Mapped[int | None] = mapped_column(ForeignKey("txns.id"), nullable=True)
+    note: Mapped[str] = mapped_column(String(120), default="")
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PayrollPayment(Base):
+    __tablename__ = "payroll_payments"
+    __table_args__ = (Index("ix_payroll_staff_month", "staff_id", "month"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("staff.id"))
+    month: Mapped[str] = mapped_column(String(7))                            # YYYY-MM the salary is for
+    date: Mapped[date] = mapped_column(Date)
+    gross_kobo: Mapped[int] = mapped_column(Integer)
+    deducted_kobo: Mapped[int] = mapped_column(Integer, default=0)           # advances taken back from this payment
+    net_kobo: Mapped[int] = mapped_column(Integer)
+    txn_id: Mapped[int | None] = mapped_column(ForeignKey("txns.id"), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

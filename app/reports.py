@@ -28,7 +28,10 @@ def add_months(d: date, n: int) -> date:
     return date(i // 12, i % 12 + 1, 1)
 
 
-def pnl(db: Session, start: date, end: date) -> dict:
+def pnl(db: Session, start: date, end: date, branch: int | None = None) -> dict:
+    """Profit and loss. branch: None = whole business, 0 = entries with no branch, otherwise that branch only."""
+    tb = (Txn.branch_id.is_(None) if branch == 0 else Txn.branch_id == branch) if branch is not None else None
+    ib = (Invoice.branch_id.is_(None) if branch == 0 else Invoice.branch_id == branch) if branch is not None else None
     cats = {c.id: c for c in db.scalars(select(Category))}
     income: dict[str, dict] = defaultdict(lambda: {"kobo": 0, "icon": "❔"})
     cost: dict[str, dict] = defaultdict(lambda: {"kobo": 0, "icon": "❔"})
@@ -41,7 +44,7 @@ def pnl(db: Session, start: date, end: date) -> dict:
         bucket[name]["icon"] = c.icon if c else "❔"
         bucket[name]["category_id"] = cid
 
-    for t in db.scalars(select(Txn).where(Txn.voided_at.is_(None), Txn.invoice_id.is_(None), Txn.kind.in_(("in", "out")), Txn.date >= start, Txn.date <= end)):
+    for t in db.scalars(select(Txn).where(Txn.voided_at.is_(None), Txn.invoice_id.is_(None), Txn.kind.in_(("in", "out")), Txn.date >= start, Txn.date <= end, *([tb] if tb is not None else []))):
         c = cats.get(t.category_id)
         if c and c.kind == "owner":
             if t.kind == "in":
@@ -52,7 +55,7 @@ def pnl(db: Session, start: date, end: date) -> dict:
             put(income, t.category_id, t.amount_kobo, "Not sorted yet")
         else:
             put(cost, t.category_id, t.amount_kobo, "Not sorted yet")
-    for i in db.scalars(select(Invoice).where(Invoice.voided_at.is_(None), Invoice.issue_date >= start, Invoice.issue_date <= end)):
+    for i in db.scalars(select(Invoice).where(Invoice.voided_at.is_(None), Invoice.opening.is_(False), Invoice.issue_date >= start, Invoice.issue_date <= end, *([ib] if ib is not None else []))):
         if i.kind == "receivable":
             put(income, i.category_id, i.total_kobo, "Not sorted yet")
         else:

@@ -45,7 +45,7 @@ def hosted(monkeypatch):
 
 
 def signup(root, slug, name="Acme Foods", user="ada", pw="Ada-pass-2026-x"):
-    return root.post("/api/tenants", json={"slug": slug, "business": name, "owner_name": "Ada", "username": user, "password": pw, "opening_cash_kobo": 100_000})
+    return root.post("/api/tenants", json={"slug": slug, "business": name, "owner_name": "Ada", "username": user, "password": pw, "opening_cash_kobo": 100_000, "agree": True})
 
 
 def test_signup_creates_a_private_business_and_signs_in_once(hosted):

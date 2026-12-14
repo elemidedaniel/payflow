@@ -24,6 +24,11 @@ def daily_backup(db_url: str = DB_URL) -> Path | None:
             a.backup(b)
     for old in sorted(folder.glob(f"{src.stem}-*.db"))[:-KEEP]:
         old.unlink()
+    try:
+        from . import ops
+        ops.mark("backup", "taken on start")
+    except Exception:
+        pass
     return target
 
 

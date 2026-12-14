@@ -44,6 +44,12 @@ services:
       PAYFLOW_OPERATOR_ADDRESS: ${PAYFLOW_OPERATOR_ADDRESS:-}
       PAYFLOW_OPERATOR_TIN: ${PAYFLOW_OPERATOR_TIN:-}
       PAYFLOW_VAT_PCT: ${PAYFLOW_VAT_PCT:-0}
+      PAYFLOW_S3_BUCKET: ${PAYFLOW_S3_BUCKET:-}
+      PAYFLOW_BACKUP_KEY: ${PAYFLOW_BACKUP_KEY:-}
+      PAYFLOW_LEGAL_NAME: ${PAYFLOW_LEGAL_NAME:-}
+      PAYFLOW_LEGAL_EMAIL: ${PAYFLOW_LEGAL_EMAIL:-}
+      PAYFLOW_LEGAL_ADDRESS: ${PAYFLOW_LEGAL_ADDRESS:-}
+      PAYFLOW_LEGAL_REVIEWED: ${PAYFLOW_LEGAL_REVIEWED:-0}
     volumes: [appdata:/data]
 
   caddy:
@@ -64,13 +70,30 @@ services:
     restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}
+    user: root
     environment:
       PAYFLOW_DB_URL: postgresql://payflow:${POSTGRES_PASSWORD}@db/payflow
       PAYFLOW_MULTI: "1"
       PAYFLOW_BASE_DOMAIN: ${DOMAIN}
-    volumes: [./backups:/backups]
-    user: root
-    command: ["sh", "-c", "while true; do python -m app.cli backup-all /backups; sleep 86400; done"]
+      # Off-server copies (any S3-compatible storage). Leave PAYFLOW_S3_BUCKET empty to keep backups on this server only.
+      PAYFLOW_S3_BUCKET: ${PAYFLOW_S3_BUCKET:-}
+      PAYFLOW_S3_ENDPOINT: ${PAYFLOW_S3_ENDPOINT:-}
+      PAYFLOW_S3_REGION: ${PAYFLOW_S3_REGION:-}
+      PAYFLOW_S3_PREFIX: ${PAYFLOW_S3_PREFIX:-payflow/}
+      PAYFLOW_BACKUP_KEY: ${PAYFLOW_BACKUP_KEY:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      PAYFLOW_HEARTBEAT_URL: ${PAYFLOW_BACKUP_HEARTBEAT_URL:-}
+      PAYFLOW_ALERT_EMAIL: ${PAYFLOW_ALERT_EMAIL:-}
+      PAYFLOW_ALERT_WEBHOOK: ${PAYFLOW_ALERT_WEBHOOK:-}
+      PAYFLOW_SMTP_HOST: ${PAYFLOW_SMTP_HOST:-}
+      PAYFLOW_SMTP_PORT: ${PAYFLOW_SMTP_PORT:-587}
+      PAYFLOW_SMTP_USER: ${PAYFLOW_SMTP_USER:-}
+      PAYFLOW_SMTP_PASSWORD: ${PAYFLOW_SMTP_PASSWORD:-}
+      PAYFLOW_SMTP_FROM: ${PAYFLOW_SMTP_FROM:-}
+    # The shared /data volume lets the backup job, the daily job and the web app see each other's "last ran" marks.
+    volumes: [./backups:/backups, "appdata:/data"]
+    command: ["sh", "-c", "while true; do python -m app.cli backup-all /backups || python -m app.cli healthcheck --alert; sleep 86400; done"]
 
   daily:
     build: .
@@ -85,7 +108,18 @@ services:
       PAYFLOW_PRICE_KOBO: ${PAYFLOW_PRICE_KOBO:-500000}
       PAYFLOW_TRIAL_DAYS: ${PAYFLOW_TRIAL_DAYS:-14}
       PAYFLOW_GRACE_DAYS: ${PAYFLOW_GRACE_DAYS:-7}
+      PAYFLOW_S3_BUCKET: ${PAYFLOW_S3_BUCKET:-}
+      PAYFLOW_BACKUP_KEY: ${PAYFLOW_BACKUP_KEY:-}
+      PAYFLOW_HEARTBEAT_URL: ${PAYFLOW_HEARTBEAT_URL:-}
+      PAYFLOW_ALERT_EMAIL: ${PAYFLOW_ALERT_EMAIL:-}
+      PAYFLOW_ALERT_WEBHOOK: ${PAYFLOW_ALERT_WEBHOOK:-}
+      PAYFLOW_SMTP_HOST: ${PAYFLOW_SMTP_HOST:-}
+      PAYFLOW_SMTP_PORT: ${PAYFLOW_SMTP_PORT:-587}
+      PAYFLOW_SMTP_USER: ${PAYFLOW_SMTP_USER:-}
+      PAYFLOW_SMTP_PASSWORD: ${PAYFLOW_SMTP_PASSWORD:-}
+      PAYFLOW_SMTP_FROM: ${PAYFLOW_SMTP_FROM:-}
+    volumes: ["appdata:/data"]
     # Checks every 3 hours; each business is only processed once per day, so this is cheap and survives restarts.
-    command: ["sh", "-c", "while true; do python -m app.cli daily; sleep 10800; done"]
+    command: ["sh", "-c", "while true; do python -m app.cli daily; python -m app.cli healthcheck --alert; sleep 10800; done"]
 
 volumes: {pgdata: {}, appdata: {}, caddydata: {}, caddyconfig: {}}

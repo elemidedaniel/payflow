@@ -25,6 +25,12 @@ const items = async () => {
   if (PF.can('till') && !PF.can('write')) L.push({ g: 'Do', label: 'Sell from stock', run: () => PF.acts['till-stock']() });
   L.push({ g: 'Do', label: 'Month-end pack for my accountant', run: () => PF.acts.pack() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Check my books against the bank', run: () => PF.acts.reconcile() });
+  if (PF.can('write')) L.push({ g: 'Do', label: 'Import customers, suppliers or products', run: () => PF.acts['import-lists']() });
+  if (PF.can('write')) L.push({ g: 'Do', label: 'Scan a receipt', run: () => PF.acts['scan-receipt']() });
+  if (PF.can('write') || PF.can('till')) L.push({ g: 'Do', label: 'Scan a barcode to sell', run: () => PF.acts['bc-sell']() });
+  if (PF.can('read') || PF.can('till')) L.push({ g: 'Go', label: 'Branches', run: () => PF.acts.branches() });
+  if (PF.can('read')) L.push({ g: 'Go', label: 'Sales by branch', run: () => PF.acts['by-branch']() });
+  if (PF.can('users')) L.push({ g: 'Go', label: 'Staff and payroll', run: () => PF.acts.payroll() });
   if (PF.can('write')) L.push({ g: 'Do', label: 'Import a bank statement', run: () => PF.acts.import() });
     L.push({ g: 'Do', label: 'Repeating costs', run: () => PF.acts.recurring() });
     L.push({ g: 'Do', label: 'Download all entries (CSV)', run: () => { location.href = '/api/export/transactions.csv'; } });

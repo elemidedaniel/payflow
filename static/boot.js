@@ -69,6 +69,7 @@ function showLogin(st) {
     <div class="err" id="le" role="alert"></div><button class="btn block" id="lgo" style="padding:16px">Sign in</button>
     <div class="afoot"><button class="link" data-act="forgot">Forgot your password?</button></div>
     <div class="altauth"><span>New to PayFlow?</span><button class="btn ghost block" data-act="to-signup">Create an account</button></div>
+    <p class="legal-links"><a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
     ${st.demo ? `<div class="card" style="margin:20px 0 0;box-shadow:none;background:var(--soft)"><h3 style="margin-bottom:4px">Practice business</h3><p class="muted sm" style="margin-bottom:10px">Tap a role to try PayFlow with made-up data.</p><div class="chips">${DEMO.map(([u, p, l]) => `<button class="chip" data-act="demo-login" data-u="${u}" data-p="${p}">${l}</button>`).join('')}</div></div>` : ''}</div></div>`;
   const go = async () => {
     const b = document.getElementById('lgo'), u = document.getElementById('lu').value.trim(); b.disabled = true; b.textContent = 'Signing in…';
@@ -122,6 +123,7 @@ function drawStep() {
     ${ifield('sc', 'Cash in hand (₦)', 'lock', { value: W.cash, attrs: 'inputmode="numeric" placeholder="0"' })}
     ${ifield('sbk', 'Money in the bank (₦)', 'building', { value: W.bank, attrs: 'inputmode="numeric" placeholder="0"' })}
     <div class="biz" style="margin-top:6px"><div class="bub">${t ? t.icon : '🏪'}</div><div><b>${esc(W.business)}</b><div class="xs muted">${esc(W.type === 'other' && W.other ? W.other : t ? t.label : '')} · about ${base} categories ready</div></div></div>
+    ${PF._st?.root ? `<label class="agree"><input type="checkbox" id="sagree"${W.agree ? ' checked' : ''}><span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Use</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>` : ''}
     <div class="err" id="we" role="alert"></div><div class="navrow"><button class="btn ghost" data-act="wiz-back">Back</button><button class="btn" id="wgo" data-act="wiz-go" style="padding:16px">Create my business</button></div>`; }
   card.innerHTML = h; card.classList.remove('acard'); void card.offsetWidth; card.classList.add('acard');
   const first = card.querySelector('input'); if (first && !('ontouchstart' in window)) first.focus({ preventScroll: true });
@@ -144,10 +146,11 @@ PF.acts['wiz-next'] = async () => {
   W.step++; drawStep();
 };
 PF.acts['wiz-go'] = async () => {
-  grab(); const b = document.getElementById('wgo'); b.disabled = true; b.textContent = 'Creating…';
+  grab(); if (PF._st?.root) { W.agree = !!document.getElementById('sagree')?.checked; if (!W.agree) return werr('Please agree to the Terms of Use and Privacy Policy to continue.'); }
+  const b = document.getElementById('wgo'); b.disabled = true; b.textContent = 'Creating…';
   try {
     const body = { business: W.business.trim(), owner_name: W.name.trim(), username: W.username.trim(), password: W.password, business_type: W.type, business_type_other: W.other, opening_cash_kobo: PF.kobo(W.cash || 0), opening_bank_kobo: PF.kobo(W.bank || 0) };
-    if (PF._st?.root) { const r = await PF.post('/api/tenants', { ...body, slug: W.slug }); root().innerHTML = `<div class="splash"><div><div class="big">🎉</div><h1>${esc(W.business.trim())} is ready!</h1><p>Taking you to ${esc(r.url.replace('https://', ''))}…</p></div></div>`; ls.set('pf-user', W.username.trim()); W.password = ''; setTimeout(() => { location.href = r.enter; }, 1200); return; }
+    if (PF._st?.root) { const r = await PF.post('/api/tenants', { ...body, slug: W.slug, agree: true }); root().innerHTML = `<div class="splash"><div><div class="big">🎉</div><h1>${esc(W.business.trim())} is ready!</h1><p>Taking you to ${esc(r.url.replace('https://', ''))}…</p></div></div>`; ls.set('pf-user', W.username.trim()); W.password = ''; setTimeout(() => { location.href = r.enter; }, 1200); return; }
     await PF.post('/api/auth/setup', body);
     const t = typeOf(W.type);
     root().innerHTML = `<div class="splash"><div><div class="big">${t ? t.icon : '🎉'}</div><h1>You are all set, ${esc(W.name.trim().split(' ')[0])}!</h1><p>Opening the books for ${esc(W.business.trim())}…</p></div></div>`;

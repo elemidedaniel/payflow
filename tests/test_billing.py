@@ -221,3 +221,15 @@ def test_billing_is_off_without_hosting(owner):
     assert owner.get("/api/billing").json() == {"enabled": False, "status": "active"}
     clock.set_today(clock.today() + timedelta(days=900))
     assert owner.post("/api/parties", json={"name": "Still works", "kind": "customer"}).status_code == 200
+
+
+def test_lapsed_subscription_pauses_owner_only_writes_too(hosted):
+    """Payroll and advances record cash-outs, so a locked business must not be able to make them."""
+    c = biz(hosted)
+    assert c.post("/api/staff", json={"name": "Tunde", "salary_kobo": 6_000_000}).status_code == 200
+    clock.set_today(clock.today() + timedelta(days=23))
+    assert c.get("/api/billing").json()["status"] == "locked"
+    for path, body in [("/api/staff", {"name": "Late", "salary_kobo": 1}), ("/api/branches", {"name": "New shop"}),
+                       ("/api/payroll/run", {"month": clock.today().strftime("%Y-%m"), "account_id": 1, "lines": []})]:
+        assert c.post(path, json=body).status_code == 402, path
+    assert c.get("/api/staff").status_code == 200 and c.get("/api/branches").status_code == 200   # looking is still fine

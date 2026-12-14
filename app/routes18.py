@@ -322,6 +322,15 @@ def op_businesses(request: Request):
     return operator.businesses()
 
 
+@router.get("/operator/health")
+def op_health(request: Request):
+    """System health: database, daily round, backups, disk. Never any business's figures."""
+    _op(request)
+    from . import ops
+    rows = ops.check()
+    return {"overall": ops.worst(rows), "checks": rows}
+
+
 class OpGrantIn(BaseModel):
     slug: str = Field(max_length=60)
     days: int = Field(ge=1, le=3660)

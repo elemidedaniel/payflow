@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from . import clock
 from .errors import BusinessError
-from .models import Account, Category, DayClose, Invoice, Party, Txn
+from .models import Branch, Account, Category, DayClose, Invoice, Party, Txn
 from .security import audit
 
 MAX_KOBO = 10**13          # one hundred billion naira: a typo guard
@@ -158,8 +158,20 @@ def _check_date(d: date, allow_future_days: int = 0) -> date:
     return d
 
 
+def branch_for(db: Session, user, explicit: int | None) -> int | None:
+    """A person tied to a branch always records into it. Otherwise an owner or manager may choose one, or leave it blank."""
+    if user is not None and getattr(user, "branch_id", None):
+        return user.branch_id
+    if explicit:
+        b = db.get(Branch, explicit)
+        if not b or not b.active:
+            raise BusinessError("That branch does not exist.")
+        return b.id
+    return None
+
+
 def add_txn(db: Session, user, *, kind: str, amount_kobo: int, account_id: int, date_: date | None = None, category_id: int | None = None,
-            party_id: int | None = None, note: str = "", to_account_id: int | None = None, invoice_id: int | None = None) -> Txn:
+            party_id: int | None = None, note: str = "", to_account_id: int | None = None, invoice_id: int | None = None, branch_id: int | None = None) -> Txn:
     if kind not in ("in", "out", "transfer"):
         raise BusinessError("Unknown kind of entry.")
     amount = kobo(amount_kobo)
@@ -175,7 +187,8 @@ def add_txn(db: Session, user, *, kind: str, amount_kobo: int, account_id: int, 
     if party_id and not db.get(Party, party_id):
         raise BusinessError("That customer or supplier does not exist.")
     t = Txn(date=_check_date(date_ or clock.today()), kind=kind, amount_kobo=amount, account_id=account_id, to_account_id=to_account_id,
-            category_id=category_id, party_id=party_id, invoice_id=invoice_id, note=(note or "").strip()[:200], created_by=user.id if user else None)
+            category_id=category_id, party_id=party_id, invoice_id=invoice_id, note=(note or "").strip()[:200], created_by=user.id if user else None,
+            branch_id=branch_for(db, user, branch_id) if kind != "transfer" else None)
     db.add(t)
     db.flush()
     audit(db, user.id if user else None, "txn.add", f"#{t.id} {kind} {amount}")
@@ -189,7 +202,7 @@ def next_number(db: Session, kind: str) -> str:
 
 
 def create_invoice(db: Session, user, *, kind: str, party_id: int, total_kobo: int, issue: date | None = None, due: date | None = None,
-                   category_id: int | None = None, note: str = "", force: bool = False) -> Invoice:
+                   category_id: int | None = None, note: str = "", force: bool = False, branch_id: int | None = None) -> Invoice:
     if kind not in ("receivable", "payable"):
         raise BusinessError("Unknown kind of invoice.")
     total = kobo(total_kobo)
@@ -208,7 +221,7 @@ def create_invoice(db: Session, user, *, kind: str, party_id: int, total_kobo: i
         if owed + total > party.credit_limit_kobo:
             raise BusinessError(f"{party.name} would owe more than the limit of ₦{party.credit_limit_kobo // 100:,}. Raise the limit or confirm to continue.", "over_limit", 409)
     inv = Invoice(kind=kind, number=next_number(db, kind), party_id=party.id, issue_date=issue, due_date=due, total_kobo=total,
-                  category_id=category_id, note=(note or "").strip()[:200], created_by=user.id if user else None)
+                  category_id=category_id, note=(note or "").strip()[:200], created_by=user.id if user else None, branch_id=branch_for(db, user, branch_id))
     db.add(inv)
     db.flush()
     audit(db, user.id if user else None, "invoice.add", f"{inv.number} {total}")

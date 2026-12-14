@@ -1,6 +1,8 @@
 """Products, stock and profit per item. Quantity is the sum of movements; a sale that is undone puts its stock back automatically."""
 from __future__ import annotations
 
+import re
+
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -35,7 +37,7 @@ def get(db: Session, pid: int) -> Product:
     return p
 
 
-def save(db: Session, user, pid: int | None, *, name: str, unit: str, cost_kobo: int, price_kobo: int, reorder_level: int, opening_qty: int = 0) -> Product:
+def save(db: Session, user, pid: int | None, *, name: str, unit: str, cost_kobo: int, price_kobo: int, reorder_level: int, opening_qty: int = 0, barcode: str | None = None) -> Product:
     name = name.strip()
     if not name:
         raise BusinessError("Give the product a name.")
@@ -45,6 +47,11 @@ def save(db: Session, user, pid: int | None, *, name: str, unit: str, cost_kobo:
         raise BusinessError("The cost looks far higher than the price. Check both.")
     if reorder_level < 0 or reorder_level > MAX_QTY:
         raise BusinessError("Check the low-stock level.")
+    code = None
+    if barcode is not None:
+        code = re.sub(r"[^0-9A-Za-z\-]", "", barcode)[:40]
+        if code and db.scalar(select(func.count(Product.id)).where(Product.barcode == code, Product.active.is_(True), Product.id != (pid or 0))):
+            raise BusinessError("Another product already uses that barcode.")
     if pid:
         p = get(db, pid)
     else:
@@ -53,6 +60,8 @@ def save(db: Session, user, pid: int | None, *, name: str, unit: str, cost_kobo:
         p = Product()
         db.add(p)
     p.name, p.unit, p.cost_kobo, p.price_kobo, p.reorder_level = name[:80], (unit.strip() or "pcs")[:16], cost_kobo, price_kobo, reorder_level
+    if code is not None:
+        p.barcode = code
     db.flush()
     if not pid and opening_qty:
         db.add(StockMove(product_id=p.id, date=clock.today(), kind="adjust", qty=_qty(opening_qty, "Opening stock"), unit_cost_kobo=cost_kobo, note="Opening stock", created_by=user.id))
@@ -124,7 +133,7 @@ def listing(db: Session) -> dict:
         margin = round((p.price_kobo - p.cost_kobo) * 100 / p.price_kobo) if p.price_kobo else None
         s = sold.get(p.id, (0, 0))
         status = "out" if q <= 0 else "low" if p.reorder_level and q <= p.reorder_level else "ok"
-        items.append({"id": p.id, "name": p.name, "unit": p.unit, "cost_kobo": p.cost_kobo, "price_kobo": p.price_kobo, "reorder_level": p.reorder_level, "qty": q, "status": status,
+        items.append({"id": p.id, "name": p.name, "unit": p.unit, "cost_kobo": p.cost_kobo, "price_kobo": p.price_kobo, "reorder_level": p.reorder_level, "barcode": p.barcode, "qty": q, "status": status,
                       "margin_pct": margin, "value_kobo": max(q, 0) * p.cost_kobo, "sold_30d": s[0], "profit_30d_kobo": s[1]})
     return {"items": items, "summary": {"count": len(items), "stock_value_kobo": sum(i["value_kobo"] for i in items), "low": sum(1 for i in items if i["status"] == "low"), "out": sum(1 for i in items if i["status"] == "out"),
                                          "profit_30d_kobo": sum(i["profit_30d_kobo"] for i in items)}}

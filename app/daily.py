@@ -42,4 +42,11 @@ def run_all() -> dict:
         except Exception:  # keep going; log without any customer data
             log.exception("daily round failed for %s", name)
             out[name] = "failed"
+    from . import ops
+    if "failed" in out.values():
+        ops.mark("daily_fail", ", ".join(k for k, v in out.items() if v == "failed")[:150])
+        ops.heartbeat(False)
+    else:
+        ops.mark("daily", f"{len(out)} business(es)")
+        ops.heartbeat(True)
     return out
