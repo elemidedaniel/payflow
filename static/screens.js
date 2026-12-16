@@ -122,7 +122,7 @@ PF.routes.money = async (r) => {
   return `<div class="page-title-row"><div class="page-title">Money</div>${PF.can('write') ? '<div style="display:flex;gap:6px"><button class="btn sm sec" data-act="import">🏦 Import</button><button class="btn sm sec" data-act="reconcile">✔ Bank check</button></div>' : ''}</div>${seg}${body}`;
 };
 document.addEventListener('input', e => {
-  if (e.target.dataset?.actInput === 'money-search') { clearTimeout(PF._st); PF._st = setTimeout(() => { const r = PF.parseHash(); const p = new URLSearchParams(r.q); p.set('s', e.target.value); history.replaceState(null, '', `#/money?${p}`); PF.render().then(() => { const i = document.getElementById('q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 300); }
+  if (e.target.dataset?.actInput === 'money-search') { clearTimeout(PF._mst); PF._mst = setTimeout(() => { const r = PF.parseHash(); const p = new URLSearchParams(r.q); p.set('s', e.target.value); history.replaceState(null, '', `#/money?${p}`); PF.render().then(() => { const i = document.getElementById('q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 300); }
   if (e.target.dataset?.actInput === 'people-search') { const v = e.target.value.toLowerCase(); document.querySelectorAll('[data-pname]').forEach(el => el.style.display = el.dataset.pname.includes(v) ? '' : 'none'); }
 });
 PF.acts.txn = el => {
@@ -178,7 +178,8 @@ PF.routes.party = async r => {
   const actions = `<div class="grid2" style="margin-bottom:14px">
     ${d.owed_kobo > 0 && PF.can('write') ? `<button class="btn" data-act="pay-party">${cust ? 'Record payment' : 'Pay supplier'}</button>` : ''}
     ${cust && d.owed_kobo > 0 ? `<button class="btn ghost" data-act="remind">Send reminder</button>` : ''}
-    ${PF.can('write') ? `<button class="btn ghost" data-act="add" data-type="${cust ? 'owed_me' : 'i_owe'}" data-party="${p.id}">${cust ? 'Sell on credit' : 'Add a bill'}</button>` : ''}</div>`;
+    ${PF.can('write') ? `<button class="btn ghost" data-act="add" data-type="${cust ? 'owed_me' : 'i_owe'}" data-party="${p.id}">${cust ? 'Sell on credit' : 'Add a bill'}</button>` : ''}
+    ${PF.can('read') ? `<button class="btn ghost" data-act="statement" data-id="${p.id}">📄 Statement of account</button>` : ''}</div>`;
   return `<div style="padding:16px 0 4px"><button class="link" data-act="back">‹ Back</button></div>
     <div style="display:flex;gap:14px;align-items:center;margin:8px 0 16px">${PF.avatar(p.name, 58)}<div style="min-width:0"><h1 style="font-size:23px;font-weight:800;letter-spacing:-.03em">${esc(p.name)}</h1><div class="muted sm">${cust ? 'Customer' : 'Supplier'}${p.phone ? ' · ' + esc(p.phone) : ''}</div></div>${PF.can('write') ? `<button class="x" style="margin-left:auto" data-act="edit-party" aria-label="Edit">✎</button>` : ''}</div>
     <div class="card"><small class="muted b">${cust ? 'Owes you' : 'You owe'}</small><div class="big-n num ${late.length ? 'warn' : ''}">${fmt(d.owed_kobo)}</div>
@@ -281,7 +282,7 @@ PF.acts.settings = async () => {
     ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="vat">🧮 VAT estimate</button><button class="btn ghost block" style="margin-bottom:10px" data-act="audit">📜 Activity log</button><button class="btn ghost block" style="margin-bottom:10px" data-act="twofa">🔐 Two-step sign-in</button>` : ''}
     ${PF.can('write') || PF.can('till') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="connections">🔌 Connections: WhatsApp, bank, payments</button>` : ''}
     ${PF.can('users') ? `<button class="btn ghost block" style="margin-bottom:10px" data-act="team">👥 Team and access</button>` : ''}
-    <button class="btn line block" data-act="logout">Sign out</button><p class="fine">PayFlow · your books stay on your own computer</p>`);
+    <button class="btn line block" data-act="logout">Sign out</button><p class="fine">PayFlow v${esc(PF._st?.version || "")} · your books stay on your own computer</p>`);
 };
 PF.acts['edit-biz'] = () => {
   const m = PF.state.meta, cur = PF._bz || { name: m.business, key: m.business_type.key, label: m.business_type.label, icon: m.business_type.icon }; PF._bz = cur;

@@ -189,7 +189,9 @@ PF.go = h => { if (location.hash === h) PF.render(); else location.hash = h; };
 PF.refresh = () => PF.render();
 PF.render = async () => {
   const main = document.getElementById('main'); if (!main || !PF.state.me) return;
-  const r = PF.parseHash(); PF.route = r;
+  let r = PF.parseHash();
+  if (PF.can && !PF.can('read') && r.name !== 'till') { r = { name: 'till', id: undefined, q: {} }; if (location.hash !== '#/till') history.replaceState(null, '', '#/till'); }
+  PF.route = r;
   const screen = PF.routes[r.name] || PF.routes.home;
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === (r.name === 'party' ? 'people' : r.name)));
   const token = PF._rt = (PF._rt || 0) + 1;

@@ -4,7 +4,7 @@ Money tracking and cash-flow advice for a small business. Phone-first, works in 
 
 ## Run it
 - Real business: `start.bat` (Windows) or `./start.sh`, then open http://localhost:8000 and follow the two-minute setup.
-- Practice business with four months of made-up data: `start-demo.bat` or `./start-demo.sh`, then open http://localhost:8001 and tap a role.
+- Practice business with four months of made-up data: `start-demo.bat` or `./start-demo.sh`, then open http://localhost:8001 and tap a role. It now has 5 logins, 12 products with barcodes, 2 branches, staff and payroll, an overdue-customer ladder, and sample files in `demo-files/`. Follow `TESTING.md`. `./start-demo.sh --fresh` rebuilds only the demo (never your real books). In the demo, **Payment link** works in practice mode, so no Paystack key is needed and no real money moves.
   - owner / Pay-Flow-Boss-26, manager / Shelf-Stock-Mgr-26, cashier / till2026, accountant / Audit-Books-26
 - To use it from a phone on the same Wi-Fi, open `http://<computer's address>:8000`.
 - Tests: `python -m pytest -q tests`

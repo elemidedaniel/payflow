@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .importer import safe_cell
+from .version import VERSION
 from . import briefing, stock, totp, advisor, intelligence, analytics, collections as collect, recurring, statements, btypes, clock, insights, ledger, reports, security
 from .db import get_db
 from .errors import BusinessError
@@ -69,8 +70,8 @@ def status(request: Request, db: Session = Depends(get_db)):
 
     from . import tenancy
     if getattr(request.state, "root", False):
-        return {"root": True, "multi": True, "base_domain": tenancy.base_domain(), "needs_setup": False, "business": "", "demo": False, "type_icon": "🏪"}
-    return {"multi": tenancy.multi(), "base_domain": tenancy.base_domain(), "needs_setup": (db.scalar(select(func.count(User.id))) or 0) == 0, "business": setting(db, "business"), "demo": os.getenv("PAYFLOW_DEMO") == "1",
+        return {"version": VERSION, "root": True, "multi": True, "base_domain": tenancy.base_domain(), "needs_setup": False, "business": "", "demo": False, "type_icon": "🏪"}
+    return {"version": VERSION, "multi": tenancy.multi(), "base_domain": tenancy.base_domain(), "needs_setup": (db.scalar(select(func.count(User.id))) or 0) == 0, "business": setting(db, "business"), "demo": os.getenv("PAYFLOW_DEMO") == "1",
             "mail": __import__("app.mailer", fromlist=["x"]).configured(),
             "type_icon": (btypes.get(setting(db, "business_type", "other")) or btypes.BY_KEY["other"])["icon"]}
 

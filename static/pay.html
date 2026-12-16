@@ -23,6 +23,7 @@
 <main class="pp" id="app" aria-live="polite"><p class="muted" style="text-align:center;margin-top:60px">Loading…</p></main>
 <script>
 (() => {
+if (new URLSearchParams(location.search).get('practice')) document.body.insertAdjacentHTML('afterbegin', '<div style="background:#fff3cd;color:#5c4400;padding:10px 14px;text-align:center;font:600 14px system-ui">Practice payment. No real money moved.</div>');
 const app = document.getElementById('app'), token = location.pathname.split('/').pop(), q = new URLSearchParams(location.search);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = k => '₦' + (k / 100).toLocaleString('en-NG', { minimumFractionDigits: k % 100 ? 2 : 0, maximumFractionDigits: 2 });

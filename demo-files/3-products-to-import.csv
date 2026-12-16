@@ -1,0 +1,5 @@
+Product,Unit,Cost price,Selling price,Reorder level,Opening stock,Barcode
+Cornflakes 500g,pack,1400,1850,10,24,6009876500011
+Cooking gas refill 12.5kg,refill,13000,15500,3,6,6009876500028
+Tea bags 100s,pack,900,1250,8,0,6009876500035
+Duplicate barcode test,pack,100,200,1,1,6001234500011

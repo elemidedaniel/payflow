@@ -244,6 +244,18 @@ PF.acts.payslip = async el => {
   <table><tbody><tr><td>Pay for the month</td><td class="r">${naira(s.gross_kobo)}</td></tr>${s.deducted_kobo ? `<tr><td>Advance deducted</td><td class="r">−${naira(s.deducted_kobo)}</td></tr>` : ''}<tr><td><b>Paid to you</b></td><td class="r"><b>${naira(s.net_kobo)}</b></td></tr></tbody></table>
   ${s.advance_left_kobo ? `<p class="xs">Advance still to be deducted: ${naira(s.advance_left_kobo)}</p>` : ''}<p class="xs">Paid on ${esc(dshort(s.date))}. Prepared by PayFlow.</p></article>`);
 };
+PF.acts['practice-guide'] = () => PF.sheet(`${head('Practice guide')}
+  <p class="muted sm">This is a practice business with made-up data. Your real books are not here. The full guide is TESTING.md, and sample files are in the <b>demo-files</b> folder.</p>
+  <div class="card"><ol class="sm" style="padding-left:18px;display:grid;gap:8px">
+  <li><b>Import:</b> Settings, Import, pick <i>1-customers-to-import.csv</i>.</li>
+  <li><b>Statement:</b> People, <i>Aunty Nkechi Stores</i>, Statement of account.</li>
+  <li><b>Chase:</b> open the Assistant and approve a reminder.</li>
+  <li><b>Bank check:</b> import <i>4-bank-statement.csv</i> on the Bank account.</li>
+  <li><b>Barcode:</b> Sell from stock, Scan, type <code>6001234500011</code>.</li>
+  <li><b>Payroll:</b> Settings, Staff and payroll, run this month.</li>
+  <li><b>Branches:</b> sign in as <i>cashier2</i> and make a sale.</li>
+  <li><b>Payment link:</b> open an invoice, Print / send, Payment link (pretend payment page).</li></ol></div>
+  <button class="btn block" data-act="import-lists">Try the import</button>`);
 PF.acts['slip-wa'] = () => window.open(waLink(PF._slip.phone, PF._slip.text), '_blank', 'noopener');
 
 /* ---- entry points: Settings, party page, stock form, palette ---- */
@@ -251,17 +263,9 @@ const addSettings = () => {
   const anchor = document.querySelector('[data-act="logout"]'); if (!anchor || document.getElementById('v19-set')) return;
   const b = (act, label) => `<button class="btn ghost block" style="margin-bottom:10px" data-act="${act}">${label}</button>`;
   const h = [PF.can('write') ? b('import-lists', '📥 Import customers, suppliers or products') : '', PF.can('write') ? b('scan-receipt', '🧾 Scan a receipt') : '', PF.can('read') || PF.can('till') ? b('branches', '🏬 Branches') : '', PF.can('users') ? b('payroll', '👷 Staff and payroll') : '',
-    PF._st?.multi ? '<p class="fine" style="margin-bottom:10px"><a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>' : ''].join('');
+    PF._st?.demo ? b('practice-guide', '🧪 Practice guide') : '', PF._st?.multi ? '<p class="fine" style="margin-bottom:10px"><a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>' : ''].join('');
   anchor.insertAdjacentHTML('beforebegin', `<div id="v19-set">${h}</div>`);
 };
-const addParty = () => {
-  if (!PF.can('read') || document.getElementById('v19-stm')) return;
-  const m = location.hash.match(/#\/party\/(\d+)/); if (!m) return;
-  const btn = `<button class="btn ghost block" id="v19-stm" style="margin-bottom:14px" data-act="statement" data-id="${m[1]}">📄 Statement of account</button>`;
-  const first = document.querySelector('#main .card'); if (first) first.insertAdjacentHTML('beforebegin', btn);
-};
-const baseRender = PF.render;
-PF.render = async function (...a) { const r = await baseRender.apply(this, a); try { addParty(); } catch { } return r; };
 const baseSettings = PF.acts.settings;
 PF.acts.settings = async function (...a) { const r = await baseSettings.apply(this, a); try { addSettings(); } catch { } return r; };
 })();

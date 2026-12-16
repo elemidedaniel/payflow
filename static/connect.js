@@ -81,11 +81,19 @@ PF.acts['inv-link'] = async el => {
     const r = await PF.post(`/api/invoices/${i.id}/paylink`), msg = `Hello ${party.name.split(' ')[0]}, you can pay invoice ${i.number} (${PF.fmt(i.open_kobo)}) here: ${r.url}`;
     PF._plink = { url: r.url, msg, phone: party.phone };
     PF.sheet(`<div class="head"><h2>Payment link</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
-      <p class="muted sm">Your customer opens this link and pays ${PF.fmt(i.open_kobo)} by card or transfer. The invoice is marked paid automatically.</p>
+      <p class="muted sm">Your customer opens this link and pays ${PF.fmt(i.open_kobo)} by card or transfer. The invoice is marked paid automatically.${PF._st?.demo ? ' <b>Practice mode: no real money moves.</b>' : ''}</p>
       <div class="card"><code class="cn-url">${esc(r.url)}</code></div>
       <div class="grid2"><button class="btn" data-act="pl-copy">Copy link</button><button class="btn ghost" data-act="pl-wa">Send on WhatsApp</button></div>`);
-  } catch (e) { PF.toast(e.code === 'pay_off' ? e.message : e.message, { bad: true }); el.disabled = false; }
+  } catch (e) {
+    el.disabled = false;
+    if (e.code === 'pay_off') PF.sheet(`<div class="head"><h2>Payment link</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+      <p class="sm">To let customers pay this invoice online, add your <b>Paystack secret key</b>. The money goes straight to your own Paystack account.</p>
+      <ol class="sm" style="padding-left:18px;margin:8px 0 14px"><li>Open Settings, then Connections.</li><li>Paste your key (it starts with <code>sk_test_</code> or <code>sk_live_</code>).</li><li>Come back here and tap Payment link.</li></ol>
+      <button class="btn block" data-act="pl-settings">Open Connections</button>`);
+    else PF.sheet(`<div class="head"><h2>Payment link</h2><button class="x" data-act="close" aria-label="Close">×</button></div><div class="err" role="alert">${esc(e.message)}</div>`);
+  }
 };
+PF.acts['pl-settings'] = () => { document.getElementById('pack')?.remove(); document.body.classList.remove('packing'); PF.closeSheet(); PF.acts.connections(); };
 PF.acts['pl-copy'] = () => { try { navigator.clipboard.writeText(PF._plink.url); PF.toast('Link copied'); } catch { PF.toast('Select the link and copy it by hand', { bad: true }); } };
 PF.acts['pl-wa'] = () => { let ph = (PF._plink.phone || '').replace(/[^\d+]/g, ''); if (ph.startsWith('0')) ph = '234' + ph.slice(1); ph = ph.replace('+', ''); window.open(`https://wa.me/${ph}?text=${encodeURIComponent(PF._plink.msg)}`, '_blank', 'noopener'); };
 PF.acts['inv-mail'] = () => {

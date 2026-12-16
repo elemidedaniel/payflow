@@ -1,0 +1,7 @@
+Customer name,Phone number,Amount owing,Credit limit,Notes
+Ade Stores,803 111 2222,45000,200000,Pays on Fridays
+Bisi Foods,0805 333 4444,0,150000,
+Chief Okafor,8061234567,128500,500000,Opening balance from the old notebook
+Hotel Royale,0803 555 0101,10000,,ALREADY IN PAYFLOW: will be skipped
+,0809 000 0000,5000,,NO NAME: will be flagged
+"=HYPERLINK(""http://bad.example"",""click"")",0807 111 0000,2500,,FORMULA TRICK: will be neutralised

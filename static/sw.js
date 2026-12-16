@@ -1,5 +1,5 @@
 // Shell and the few reads the app needs to open offline. Network first so updates arrive at once.
-const C = 'payflow-shell-v8';
+const C = 'payflow-shell-v9';
 const KEEP = ['/api/meta', '/api/auth/me', '/api/auth/status'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['/', '/styles.css', '/theme2.css', '/core.js', '/add.js', '/screens.js', '/share.js', '/charts.js', '/phase2.js', '/collect.js', '/ask.js', '/assist.js', '/offline.js', '/intel.js', '/daily.js', '/stock.js', '/a11y.js', '/billing.js', '/weekly.js', '/v19.js', '/connect.js', '/i18n.js', '/cmd.js', '/boot.js', '/icon.svg']).catch(() => { }))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));

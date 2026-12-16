@@ -1,0 +1,14 @@
+Barcodes of the practice products (type them in the scanner box):
+
+6001234500011  Rice 50kg bag
+6001234500028  Indomie carton
+6001234500035  Groundnut oil 5L
+6001234500042  Sugar 1kg
+6001234500059  Peak milk tin
+6001234500066  Spaghetti 500g
+6001234500073  Salt 500g
+6001234500080  Coca-Cola 50cl crate
+6001234500097  Bournvita 900g
+6001234500103  Tomato paste carton
+6001234500110  Eggs crate (30)
+6001234500127  Detergent 1kg

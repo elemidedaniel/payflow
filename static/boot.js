@@ -3,7 +3,7 @@
 const { esc } = PF;
 const root = () => document.getElementById('root');
 const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
-const DEMO = [['owner', 'Pay-Flow-Boss-26', 'Owner'], ['manager', 'Shelf-Stock-Mgr-26', 'Manager'], ['cashier', 'till2026', 'Cashier'], ['accountant', 'Audit-Books-26', 'Accountant']];
+const DEMO = [['owner', 'Pay-Flow-Boss-26', 'Owner'], ['manager', 'Shelf-Stock-Mgr-26', 'Manager'], ['cashier', 'till2026', 'Cashier'], ['cashier2', 'till2026', 'Cashier (Ikeja)'], ['accountant', 'Audit-Books-26', 'Accountant']];
 PF.types = null;
 const loadTypes = async () => (PF.types = PF.types || await PF.get('/api/business-types'));
 const typeOf = k => (PF.types || []).find(t => t.key === k);

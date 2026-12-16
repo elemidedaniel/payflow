@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import re
 import secrets
 
@@ -36,14 +37,35 @@ def _put(db: Session, k: str, v: str) -> None:
         db.add(Setting(key=k, value=v))
 
 
+PRACTICE_KEY = "sk_test_practice0000000000"
+_PRACTICE: dict[str, dict] = {}
+
+
+def practice() -> bool:
+    """Practice mode exists only on the demo (PAYFLOW_DEMO=1): a pretend Paystack so the whole flow can be tried with no account and no real money."""
+    return os.getenv("PAYFLOW_DEMO") == "1"
+
+
 def key(db: Session) -> str:
-    return _get(db, "pay.secret_key")
+    return _get(db, "pay.secret_key") or (PRACTICE_KEY if practice() else "")
+
+
+def _practice_call(method: str, path: str, body: dict | None) -> dict:
+    if method == "POST" and path == "/transaction/initialize":
+        b = body or {}
+        _PRACTICE[b["reference"]] = b
+        return {"data": {"authorization_url": f"{b['callback_url']}?reference={b['reference']}&practice=1"}}
+    ref = path.rsplit("/", 1)[-1]
+    b = _PRACTICE.get(ref)
+    if not b:
+        return {"data": {"status": "failed"}}
+    return {"data": {"status": "success", "amount": b["amount"], "currency": "NGN", "metadata": b.get("metadata") or {}, "customer": {"email": b["email"]}}}
 
 
 def settings_out(db: Session) -> dict:
     k = key(db)
     acct = _account(db)
-    return {"configured": bool(k), "mode": "test" if k.startswith("sk_test_") else "live" if k.startswith("sk_live_") else "", "hint": ("…" + k[-4:]) if k else "",
+    return {"configured": bool(k), "mode": "practice" if k == PRACTICE_KEY else "test" if k.startswith("sk_test_") else "live" if k.startswith("sk_live_") else "", "hint": "" if k == PRACTICE_KEY else ("…" + k[-4:]) if k else "",
             "account_id": acct.id if acct else None}
 
 
@@ -73,6 +95,8 @@ def _call(db: Session, method: str, path: str, body: dict | None = None) -> dict
     k = key(db)
     if not k:
         raise BusinessError("Online payment is not turned on for this business.", "pay_off", 503)
+    if k == PRACTICE_KEY and practice():
+        return _practice_call(method, path, body)
     try:
         r = httpx.request(method, API + path, headers={"Authorization": f"Bearer {k}"}, json=body, timeout=15)
         r.raise_for_status()
