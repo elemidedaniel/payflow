@@ -11,6 +11,7 @@
     python -m app.cli backup-key             make a new key for encrypting off-server backups (keep it somewhere safe and separate)
     python -m app.cli offsite-list           list the backups stored off the server
     python -m app.cli offsite-restore <key> <file>   download (and decrypt) one off-server backup to a file
+    python -m app.cli pilot-stats            the three pilot numbers for every business (read-only)
     python -m app.cli healthcheck [--alert]  check database, daily round, backups and disk; --alert tells you if something is wrong
     python -m app.cli delete-business <business-address>   hosted: permanently delete one business (saves a last copy first)
 The practice business (data/demo.db) is never touched unless you started PayFlow in practice mode.
@@ -111,6 +112,16 @@ def main(argv: list[str]) -> int:
         except Exception as e:
             print(f"Failed: {e}")
             return 1
+    if argv and argv[0] == "pilot-stats":
+        from . import pilot, tenancy
+        if tenancy.multi():
+            for slug in tenancy.all_slugs():
+                with tenancy.session_factory(slug)() as tdb:
+                    print(pilot.report(slug, pilot.stats(tdb)) + "\n")
+        else:
+            with SessionLocal() as tdb:
+                print(pilot.report("this business", pilot.stats(tdb)))
+        return 0
     if argv and argv[0] == "healthcheck":
         from . import ops
         code, out = ops.run_check("--alert" in argv)

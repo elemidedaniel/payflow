@@ -44,3 +44,24 @@ def test_demo_builds_and_topup_is_idempotent(tmp_path, monkeypatch):
         assert (tmp_path / "files" / "4-bank-statement.csv").exists()
     finally:
         clock.set_today(None)
+
+
+def test_pilot_stats_counts_the_three_numbers(tmp_path, monkeypatch):
+    from datetime import timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app import db as dbm, pilot
+    from app.models import Txn, Reminder
+    monkeypatch.setenv("PAYFLOW_DEMO", "1")
+    monkeypatch.setattr(demo, "FILES", tmp_path / "files")
+    eng = create_engine(f"sqlite:///{tmp_path/'p.db'}")
+    dbm.Base.metadata.create_all(eng)
+    try:
+        with sessionmaker(bind=eng)() as db:
+            assert pilot.stats(db)["started"] is None and "no entries" in pilot.report("x", pilot.stats(db))
+            demo.build(db)
+            s = pilot.stats(db)
+            assert s["entries"] > 100 and s["started"] and isinstance(s["got_going"], bool)
+            assert "Got going" in pilot.report("demo", s)
+    finally:
+        clock.set_today(None)

@@ -124,7 +124,7 @@ function drawStep() {
     ${ifield('sbk', 'Money in the bank (₦)', 'building', { value: W.bank, attrs: 'inputmode="numeric" placeholder="0"' })}
     <div class="biz" style="margin-top:6px"><div class="bub">${t ? t.icon : '🏪'}</div><div><b>${esc(W.business)}</b><div class="xs muted">${esc(W.type === 'other' && W.other ? W.other : t ? t.label : '')} · about ${base} categories ready</div></div></div>
     ${PF._st?.root ? `<label class="agree"><input type="checkbox" id="sagree"${W.agree ? ' checked' : ''}><span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Use</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>` : ''}
-    <div class="err" id="we" role="alert"></div><div class="navrow"><button class="btn ghost" data-act="wiz-back">Back</button><button class="btn" id="wgo" data-act="wiz-go" style="padding:16px">Create my business</button></div>`; }
+    <div class="err" id="we" role="alert"></div><div class="navrow"><button class="btn ghost" data-act="wiz-back">Back</button><button class="btn" id="wgo" data-act="wiz-go" style="padding:16px">Create my business</button></div><p style="text-align:center;margin-top:10px"><button class="link" data-act="wiz-skip">Not sure yet? Skip and add this later</button></p>`; }
   card.innerHTML = h; card.classList.remove('acard'); void card.offsetWidth; card.classList.add('acard');
   const first = card.querySelector('input'); if (first && !('ontouchstart' in window)) first.focus({ preventScroll: true });
   card.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') (s === 3 ? PF.acts['wiz-go'] : PF.acts['wiz-next'])(); }));
@@ -145,6 +145,7 @@ PF.acts['wiz-next'] = async () => {
   }
   W.step++; drawStep();
 };
+PF.acts['wiz-skip'] = () => { W.cash = ''; W.bank = ''; const c = document.getElementById('sc'), b = document.getElementById('sbk'); if (c) c.value = ''; if (b) b.value = ''; PF.acts['wiz-go'](); };
 PF.acts['wiz-go'] = async () => {
   grab(); if (PF._st?.root) { W.agree = !!document.getElementById('sagree')?.checked; if (!W.agree) return werr('Please agree to the Terms of Use and Privacy Policy to continue.'); }
   const b = document.getElementById('wgo'); b.disabled = true; b.textContent = 'Creating…';
@@ -154,7 +155,7 @@ PF.acts['wiz-go'] = async () => {
     await PF.post('/api/auth/setup', body);
     const t = typeOf(W.type);
     root().innerHTML = `<div class="splash"><div><div class="big">${t ? t.icon : '🎉'}</div><h1>You are all set, ${esc(W.name.trim().split(' ')[0])}!</h1><p>Opening the books for ${esc(W.business.trim())}…</p></div></div>`;
-    ls.set('pf-user', W.username.trim()); W.password = ''; location.hash = ''; setTimeout(PF.boot, 1500);
+    ls.set('pf-user', W.username.trim()); try { localStorage.setItem('pf-first', '1'); } catch { } W.password = ''; location.hash = ''; setTimeout(PF.boot, 1500);
   } catch (e) { b.disabled = false; b.textContent = 'Create my business'; werr(e.message); if (/username|password/i.test(e.message)) { W.step = 2; drawStep(); werr(e.message); } }
 };
 

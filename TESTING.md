@@ -32,3 +32,7 @@ Everything is dated relative to today, so there are always late customers, bills
 
 ## What the practice business cannot test
 Real Paystack, WhatsApp receiving, Mono bank feeds, email sending and AI wording need your own accounts and keys. Their screens appear, but nothing is sent. See DEPLOY.md.
+
+## v21 additions
+- **Simple mode:** the practice business shows everything. To see what a new shop owner sees, open the browser console and run `localStorage.setItem('pf-simple','1')`, then reload. Home leads with "Who is late" and Settings tucks the advanced tools behind "More tools".
+- **Pilot numbers:** `python -m app.cli pilot-stats` prints the three pilot numbers for the current business.
